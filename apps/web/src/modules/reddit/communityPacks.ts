@@ -67,3 +67,15 @@ export function variantForAccount(communities: PackCommunity[], rand: () => numb
   for (let i = 0; i < communities.length; i += third) out.push(...shuffle(communities.slice(i, i + third), rand));
   return out.map((c) => ({ ...c, keywords: shuffle(c.keywords, rand).slice(0, KEYWORDS_PER_ACCOUNT) }));
 }
+
+/**
+ * Priority subreddits are one list for every account. While an account has any
+ * of them left to join, its joining sessions only join those; once they are all
+ * joined, it goes back to the rest of its list. Joined communities are never
+ * touched.
+ */
+export function preferPriority(targets: string[], priority: Iterable<string>): string[] {
+  const p = new Set(priority);
+  const first = targets.filter((t) => p.has(t));
+  return first.length ? first : targets;
+}

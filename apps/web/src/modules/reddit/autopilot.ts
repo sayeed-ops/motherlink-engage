@@ -6,7 +6,7 @@
 // The shape, as agreed with the operator (2026-10-26):
 //   - Every account climbs a LADDER of stages by calendar day since its warm-up
 //     began (`warmupStartedAt`). Each stage says how many sessions a day,
-//     whether joining communities is allowed, and how many comments.
+//     how many of them join communities, and how many comments.
 //   - Comments (step 2): one switch for the whole autopilot. ON means the
 //     autopilot finds a thread, writes the comment and posts it by itself, no
 //     approval — the operator's choice (2026-10-26). OFF means it plans none.
@@ -32,8 +32,11 @@ export interface AutopilotStage {
   fromDay: number;
   sessionsMin: number;
   sessionsMax: number;
-  /** May sessions join communities tagged Follow? */
-  follow: boolean;
+  /** Joining sessions a day — a range; each day picks a number in it. A
+   *  joining session joins one community tagged Follow, now and then two. They
+   *  are drawn from the day's sessions, so never more than the sessions. */
+  joinsMin: number;
+  joinsMax: number;
   /** Autopilot comments a day — a range; each day picks a number in it. */
   commentsMin: number;
   commentsMax: number;
@@ -48,9 +51,6 @@ export interface AutopilotSettings {
   wakeEnd: string;
   /** Chance (0–1) a day has no warm-up at all. */
   skipDayChance: number;
-  /** Chance (0–1) that one of a day's sessions is a joining session, when the
-   *  stage allows it and there is something left to join. */
-  followSessionChance: number;
   /** Used for an account until it has a time zone of its own. */
   defaultTimezone: string;
   /** A planned session shorter than this many minutes counts as short. */
@@ -64,16 +64,15 @@ export interface AutopilotSettings {
 
 export const DEFAULT_AUTOPILOT: AutopilotSettings = {
   stages: [
-    { name: 'Settle', fromDay: 1, sessionsMin: 1, sessionsMax: 2, follow: false, commentsMin: 0, commentsMax: 0 },
-    { name: 'Lurker', fromDay: 4, sessionsMin: 2, sessionsMax: 3, follow: true, commentsMin: 0, commentsMax: 0 },
-    { name: 'First words', fromDay: 8, sessionsMin: 2, sessionsMax: 4, follow: true, commentsMin: 0, commentsMax: 1 },
-    { name: 'Regular', fromDay: 15, sessionsMin: 2, sessionsMax: 4, follow: true, commentsMin: 1, commentsMax: 2 },
+    { name: 'Settle', fromDay: 1, sessionsMin: 1, sessionsMax: 2, joinsMin: 0, joinsMax: 0, commentsMin: 0, commentsMax: 0 },
+    { name: 'Lurker', fromDay: 4, sessionsMin: 2, sessionsMax: 3, joinsMin: 0, joinsMax: 1, commentsMin: 0, commentsMax: 0 },
+    { name: 'First words', fromDay: 8, sessionsMin: 2, sessionsMax: 4, joinsMin: 1, joinsMax: 1, commentsMin: 0, commentsMax: 1 },
+    { name: 'Regular', fromDay: 15, sessionsMin: 2, sessionsMax: 4, joinsMin: 1, joinsMax: 2, commentsMin: 1, commentsMax: 2 },
   ],
   commentsEnabled: false,
   wakeStart: '08:00',
   wakeEnd: '23:30',
   skipDayChance: 1 / 7,
-  followSessionChance: 0.45,
   defaultTimezone: 'America/New_York',
   shortSessionMinutes: 3,
   shortStreakMax: 2,
@@ -123,12 +122,18 @@ export function normalizeAutopilot(raw: unknown): AutopilotSettings {
       const fallback = D.stages[i] ?? { commentsMin: 0, commentsMax: 0 };
       const hasComments = x.commentsMin !== undefined || x.commentsMax !== undefined;
       const commentsMin = Math.round(num(hasComments ? x.commentsMin : fallback.commentsMin, 0, 4, 0));
+      // Stages saved before the joins range had an on/off "follow" switch: off
+      // stays 0, on takes the default stage's range at the same position.
+      const hasJoins = x.joinsMin !== undefined || x.joinsMax !== undefined;
+      const joinsFallback = x.follow === false ? { joinsMin: 0, joinsMax: 0 } : (D.stages[i] ?? { joinsMin: 0, joinsMax: 1 });
+      const joinsMin = Math.round(num(hasJoins ? x.joinsMin : joinsFallback.joinsMin, 0, 4, 0));
       return {
         name: String(x.name ?? `Stage ${i + 1}`).trim().slice(0, 40) || `Stage ${i + 1}`,
         fromDay: Math.round(num(x.fromDay, 1, 365, 1)),
         sessionsMin,
         sessionsMax: Math.max(sessionsMin, Math.round(num(x.sessionsMax, 0, 8, sessionsMin))),
-        follow: x.follow === true,
+        joinsMin,
+        joinsMax: Math.max(joinsMin, Math.round(num(hasJoins ? x.joinsMax : joinsFallback.joinsMax, 0, 4, joinsMin))),
         commentsMin,
         commentsMax: Math.max(commentsMin, Math.round(num(hasComments ? x.commentsMax : fallback.commentsMax, 0, 4, commentsMin))),
       };
@@ -146,7 +151,6 @@ export function normalizeAutopilot(raw: unknown): AutopilotSettings {
     wakeStart,
     wakeEnd,
     skipDayChance: num(o.skipDayChance, 0, 0.9, D.skipDayChance),
-    followSessionChance: num(o.followSessionChance, 0, 1, D.followSessionChance),
     defaultTimezone: isTimezone(o.defaultTimezone) ? o.defaultTimezone : D.defaultTimezone,
     shortSessionMinutes: num(o.shortSessionMinutes, 1, 10, D.shortSessionMinutes),
     shortStreakMax: Math.round(num(o.shortStreakMax, 0, 10, D.shortStreakMax)),
@@ -273,7 +277,18 @@ export function planDay(input: {
   }
   times.sort((a, b) => a - b);
 
-  const followAt = stage.follow && canFollow && times.length && random() < settings.followSessionChance ? Math.floor(random() * times.length) : -1;
+  // Joining sessions: a number in the stage's range, never more than the day's
+  // sessions, placed on randomly chosen ones.
+  const follows = new Set<number>();
+  if (canFollow && stage.joinsMax > 0) {
+    const wantJ = Math.min(times.length, stage.joinsMin + Math.floor(random() * (stage.joinsMax - stage.joinsMin + 1)));
+    const order = times.map((_, i) => i);
+    for (let i = order.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(random() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    for (const i of order.slice(0, wantJ)) follows.add(i);
+  }
 
   // Comments: their own slots, clear of every session by the same gap, so a
   // comment never lands in the middle of a browse.
@@ -289,7 +304,7 @@ export function planDay(input: {
   return {
     ...base,
     skipped: false,
-    sessions: times.map((atMs, i) => ({ atMs, kind: i === followAt ? 'follow' : 'browse' })),
+    sessions: times.map((atMs, i) => ({ atMs, kind: follows.has(i) ? 'follow' : 'browse' })),
     comments,
   };
 }

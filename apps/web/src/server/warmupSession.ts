@@ -18,6 +18,8 @@ import {
   normalizeKeywordList,
   normalizeSubredditList,
 } from '@/modules/reddit/subreddits';
+import { preferPriority } from '@/modules/reddit/communityPacks';
+import { getPriorityCommunities } from './communityPacks';
 import { blockedCommunities } from '@/modules/reddit/communityFinder';
 
 // Composing ONE browsing session for an account and queueing it as a job.
@@ -63,10 +65,11 @@ function usableCommunities(account: Record<string, unknown>) {
   return normalizeCommunityList(account.warmupCommunities).filter((c) => !rejected.has(c.name));
 }
 
-/** Follow-tagged communities the account does not follow yet. */
-export function joinTargetsOf(account: Record<string, unknown>): string[] {
+/** Follow-tagged communities the account does not follow yet. With `priority`,
+ *  only the priority ones while any are left (see preferPriority). */
+export function joinTargetsOf(account: Record<string, unknown>, priority: string[] = []): string[] {
   const followed = new Set(joinedCommunities(account));
-  return communitiesForRole(usableCommunities(account), 'follow').filter((s) => !followed.has(s));
+  return preferPriority(communitiesForRole(usableCommunities(account), 'follow').filter((s) => !followed.has(s)), priority);
 }
 
 export async function queueWarmupSession(
@@ -97,7 +100,7 @@ export async function queueWarmupSession(
     : tagged.length
       ? tagged
       : normalizeSubredditList(account.warmupSubreddits);
-  const joinTargets = joinTargetsOf(account);
+  const joinTargets = joinTargetsOf(account, await getPriorityCommunities());
   const keywords = normalizeKeywordList(account.warmupKeywords);
 
   const composed = {

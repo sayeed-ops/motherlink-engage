@@ -93,8 +93,8 @@ export default function AutopilotSettingsPage() {
           </div>
           <p className="text-dim small">
             An account moves up by calendar day since its warm-up began. Sessions a day is a range; each day picks a
-            number in it. &ldquo;Joins&rdquo; lets sessions join the communities tagged Follow. &ldquo;Comments a
-            day&rdquo; applies only while comments on autopilot are on, and never before day {COMMENT_MIN_DAY}.
+            number in it. &ldquo;Joining sessions a day&rdquo; is how many of those sessions join a community tagged
+            Follow (one each, now and then two), never more than the day&apos;s sessions. &ldquo;Comments a day&rdquo; applies only while comments on autopilot are on, and never before day {COMMENT_MIN_DAY}.
           </p>
           <table className="table small">
             <thead>
@@ -102,7 +102,7 @@ export default function AutopilotSettingsPage() {
                 <th>Stage</th>
                 <th>From day</th>
                 <th>Sessions a day</th>
-                <th>Joins</th>
+                <th>Joining sessions a day</th>
                 <th>Comments a day</th>
               </tr>
             </thead>
@@ -121,7 +121,9 @@ export default function AutopilotSettingsPage() {
                     <input type="number" min={0} max={8} value={s.sessionsMax} disabled={!isAdmin} onChange={(e) => setStage(i, { sessionsMax: n(e.target.value) })} style={{ width: 60 }} />
                   </td>
                   <td>
-                    <input type="checkbox" checked={s.follow} disabled={!isAdmin} onChange={(e) => setStage(i, { follow: e.target.checked })} />
+                    <input type="number" min={0} max={4} value={s.joinsMin} disabled={!isAdmin} onChange={(e) => setStage(i, { joinsMin: n(e.target.value) })} style={{ width: 60 }} />
+                    {' – '}
+                    <input type="number" min={0} max={4} value={s.joinsMax} disabled={!isAdmin} onChange={(e) => setStage(i, { joinsMax: n(e.target.value) })} style={{ width: 60 }} />
                   </td>
                   <td>
                     <input type="number" min={0} max={4} value={s.commentsMin} disabled={!isAdmin} onChange={(e) => setStage(i, { commentsMin: n(e.target.value) })} style={{ width: 60 }} />
@@ -190,17 +192,6 @@ export default function AutopilotSettingsPage() {
                 value={Math.round(form.skipDayChance * 100)}
                 disabled={!isAdmin}
                 onChange={(e) => setForm({ ...form, skipDayChance: n(e.target.value) / 100 })}
-              />
-            </label>
-            <label className="field">
-              <span>Joining session (% of days, when allowed)</span>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={Math.round(form.followSessionChance * 100)}
-                disabled={!isAdmin}
-                onChange={(e) => setForm({ ...form, followSessionChance: n(e.target.value) / 100 })}
               />
             </label>
             <label className="field">

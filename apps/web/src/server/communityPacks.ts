@@ -4,6 +4,9 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './admin';
 import { applySuggestions } from './communityFinder';
 import { normalizePack, variantForAccount, type CommunityPack, type PackCommunity } from '@/modules/reddit/communityPacks';
+import { MAX_WARMUP_COMMUNITIES, normalizeSubredditList } from '@/modules/reddit/subreddits';
+
+const PRIORITY_CAP = MAX_WARMUP_COMMUNITIES;
 
 const packs = () => adminDb().collection('communityPacks');
 
@@ -47,4 +50,19 @@ export async function applyPack(accountIds: string[], communities: PackCommunity
     }
   }
   return out;
+}
+
+// ---- Priority subreddits: one list for every account ----
+
+const priorityRef = () => adminDb().collection('agents').doc('communityPriority');
+
+export async function getPriorityCommunities(): Promise<string[]> {
+  const snap = await priorityRef().get();
+  return normalizeSubredditList(snap.get('names'), PRIORITY_CAP);
+}
+
+export async function savePriorityCommunities(raw: unknown, savedBy: string): Promise<string[]> {
+  const names = normalizeSubredditList(raw, PRIORITY_CAP);
+  await priorityRef().set({ names, updatedAt: FieldValue.serverTimestamp(), updatedBy: savedBy });
+  return names;
 }

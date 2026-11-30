@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { ExternalLink, Package, Plus, Save, Trash2, X } from 'lucide-react';
+import { ExternalLink, Package, Plus, Save, Star, Trash2, X } from 'lucide-react';
 import ArrayInput from '@/components/reddit/ArrayInput';
 import { apiGet, apiPost, ApiError } from '@/lib/api';
 import { KEYWORDS_PER_ACCOUNT, type CommunityPack, type PackCommunity } from '@/modules/reddit/communityPacks';
@@ -12,6 +12,10 @@ import { COMMUNITY_LIMITS } from '@/modules/reddit/communityFinder';
 // it out of this apply, untick Comments to keep it join-and-browse only. Each
 // account gets its own keyword picks and order, and every subreddit waits for
 // its check on the account's first visit, exactly as from the community finder.
+//
+// The star marks a subreddit as priority. That is ONE list for every account,
+// saved at once: an account with a priority subreddit left to join joins those
+// before anything else on its list.
 
 export interface PackAccount {
   accountId: string;
@@ -38,6 +42,9 @@ export default function CommunityPackDialog({ accounts, onClose }: { accounts: P
   const [busy, setBusy] = useState<'save' | 'apply' | 'delete' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<Result[] | null>(null);
+  const [priority, setPriority] = useState<string[]>([]);
+  const [priorityPaste, setPriorityPaste] = useState('');
+  const [priorityBusy, setPriorityBusy] = useState(false);
 
   const fail = (err: unknown, fallback: string) => setError(err instanceof ApiError ? err.message : fallback);
 
@@ -52,9 +59,10 @@ export default function CommunityPackDialog({ accounts, onClose }: { accounts: P
   }
 
   useEffect(() => {
-    apiGet<{ packs: CommunityPack[] }>('/api/community-packs')
+    apiGet<{ packs: CommunityPack[]; priority: string[] }>('/api/community-packs')
       .then((r) => {
         setPacks(r.packs);
+        setPriority(r.priority ?? []);
         if (r.packs[0]) open(r.packs[0]);
       })
       .catch((err) => fail(err, 'Could not load the packs.'));
@@ -121,6 +129,25 @@ export default function CommunityPackDialog({ accounts, onClose }: { accounts: P
     } finally {
       setBusy(null);
     }
+  }
+
+  async function savePriority(next: string[]) {
+    setPriorityBusy(true);
+    setError(null);
+    try {
+      setPriority((await apiPost<{ priority: string[] }>('/api/community-packs', { action: 'priority', names: next })).priority);
+    } catch (err) {
+      fail(err, 'Could not save the priority list.');
+    } finally {
+      setPriorityBusy(false);
+    }
+  }
+  const togglePriority = (n: string) => void savePriority(priority.includes(n) ? priority.filter((x) => x !== n) : [...priority, n]);
+  function addPriorityPasted() {
+    const names = priorityPaste.split(/[\s,]+/).map((x) => normalizeSubredditName(x)).filter(Boolean);
+    if (!names.length) return;
+    setPriorityPaste('');
+    void savePriority([...new Set([...priority, ...names])]);
   }
 
   const kept = rows.filter((r) => r.keep);
@@ -192,6 +219,52 @@ export default function CommunityPackDialog({ accounts, onClose }: { accounts: P
         </div>
         {packs === null && !error && <p className="text-dim small">Loading…</p>}
 
+        {/* Priority: one list for every account */}
+        <div className="bordered stack" style={{ padding: '8px 12px', gap: 6 }}>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+            <strong className="small">
+              <Star size={13} style={{ verticalAlign: '-2px' }} /> Priority ({priority.length})
+            </strong>
+            {priority.length === 0 && <span className="text-dim small">None. Star a subreddit below or paste names.</span>}
+            {priority.map((n) => (
+              <span key={n} className="badge badge-no-dot">
+                r/{n}
+                <button
+                  className="btn btn-ghost btn-sm btn-icon"
+                  style={{ height: 16, width: 16, padding: 0, marginLeft: 2 }}
+                  onClick={() => togglePriority(n)}
+                  disabled={priorityBusy}
+                  aria-label={`Remove r/${n} from priority`}
+                >
+                  <X size={10} />
+                </button>
+              </span>
+            ))}
+            {priority.length > 0 && (
+              <button className="btn btn-ghost btn-sm" onClick={() => window.confirm('Clear the whole priority list?') && void savePriority([])} disabled={priorityBusy}>
+                Clear all
+              </button>
+            )}
+          </div>
+          <div className="row" style={{ gap: 6 }}>
+            <input
+              value={priorityPaste}
+              onChange={(e) => setPriorityPaste(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && addPriorityPasted()}
+              placeholder="Paste priority subreddits: r/nba, r/nfl…"
+              style={{ flex: 1 }}
+            />
+            <button className="btn btn-secondary btn-sm" onClick={addPriorityPasted} disabled={priorityBusy || !priorityPaste.trim()}>
+              Add
+            </button>
+          </div>
+          <p className="text-dim small" style={{ margin: 0 }}>
+            For every account: while it has a priority subreddit on its list that it has not joined, its joining sessions
+            join only those. Then it goes back to the rest of its list. Joined subreddits are never touched. A priority
+            subreddit must be on an account&rsquo;s list to be joined, so apply a pack that has it.
+          </p>
+        </div>
+
         {(creating || packId) && (
           <div className="grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 3fr) minmax(220px, 1fr)', gap: 16 }}>
             {/* Subreddits */}
@@ -252,6 +325,16 @@ export default function CommunityPackDialog({ accounts, onClose }: { accounts: P
                 <div key={r.name} className="bordered" style={{ padding: '6px 10px', opacity: r.keep ? 1 : 0.5 }}>
                   <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                     <input type="checkbox" checked={r.keep} onChange={(e) => edit(i, { keep: e.target.checked }, false)} aria-label={`Include r/${r.name}`} />
+                    <button
+                      className="btn btn-ghost btn-sm btn-icon"
+                      onClick={() => togglePriority(r.name)}
+                      disabled={priorityBusy}
+                      title={priority.includes(r.name) ? 'Priority for every account. Click to remove.' : 'Make priority for every account'}
+                      aria-label={`Priority r/${r.name}`}
+                      aria-pressed={priority.includes(r.name)}
+                    >
+                      <Star size={13} fill={priority.includes(r.name) ? 'currentColor' : 'none'} className={priority.includes(r.name) ? 'text-warning' : 'text-faint'} />
+                    </button>
                     <a href={`https://www.reddit.com/r/${r.name}/`} target="_blank" rel="noopener noreferrer" className="strong-link small" style={{ minWidth: 150 }}>
                       r/{r.name} <ExternalLink size={11} style={{ verticalAlign: '-1px' }} />
                     </a>
