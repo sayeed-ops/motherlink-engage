@@ -19,6 +19,8 @@ import { accountPlatform, handleOf, PLATFORM_LABEL, type AccountPlatform } from 
 import { TRUST_LEVEL_LABEL } from '@/modules/shopify/forumUser';
 import { READY_AFTER_DAYS, READY_WARMUP_DAYS, warmupReadiness } from '@/modules/reddit/warmupReadiness';
 import { flagOf, placeOf, type AccountProxyIp } from '@/modules/accounts/proxyPool';
+import { normalizeCommunityList } from '@/modules/reddit/subreddits';
+import { joinedCommunities } from '@/modules/reddit/joined';
 
 // Posting identities — the Reddit accounts the tool can post FROM.
 //
@@ -56,8 +58,10 @@ interface Account {
   humanCheckOpen: boolean;
   /** Its AdsPower profile being created from Engage, or why that failed. */
   provisioning: Provisioning;
-  /** Communities on its warm-up list. */
-  communityCount: number;
+  /** Communities on its warm-up list, and whether comments are allowed there. */
+  communities: { name: string; comment: boolean }[];
+  /** Communities it has joined. */
+  joined: string[];
   /** An encrypted comment is stored (only the owner can read it). */
   hasComment: boolean;
   createdAtMs: number;
@@ -139,7 +143,8 @@ export default function AccountsPage() {
           warmupDaysDone: Number((a.warmupProgress as { days?: number } | undefined)?.days ?? 0),
           provisioning: readProvisioning(a.provisioning),
           hasComment: a.hasComment === true,
-          communityCount: Array.isArray(a.warmupCommunities) ? a.warmupCommunities.length : 0,
+          communities: normalizeCommunityList(a.warmupCommunities).map((c) => ({ name: c.name, comment: c.roles.includes('comment') })),
+          joined: joinedCommunities(a),
         };
       })
       .sort((x, y) => x.label.localeCompare(y.label));
@@ -188,7 +193,7 @@ export default function AccountsPage() {
         <CommunityPackDialog
           accounts={(accounts ?? [])
             .filter((a) => a.platform === 'reddit')
-            .map((a) => ({ accountId: a.accountId, label: a.label, username: a.username, status: a.status, communityCount: a.communityCount }))}
+            .map((a) => ({ accountId: a.accountId, label: a.label, username: a.username, status: a.status, communities: a.communities, joined: a.joined }))}
           onClose={() => setShowPacks(false)}
         />
       )}

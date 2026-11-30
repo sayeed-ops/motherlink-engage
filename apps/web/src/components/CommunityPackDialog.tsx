@@ -22,13 +22,24 @@ export interface PackAccount {
   label: string;
   username: string;
   status: string;
-  communityCount: number;
+  /** What is on its list now, and whether comments are allowed there. */
+  communities: { name: string; comment: boolean }[];
+  joined: string[];
 }
+
+/** Per subreddit, across the accounts in view: on how many lists, with comments
+ *  allowed on how many, joined by how many. */
+type Stat = { on: number; comment: number; joined: number };
 
 type Row = PackCommunity & { keep: boolean };
 type Result = { accountId: string; added: number; updated: number; full: string[]; error?: string };
 
-const toRows = (p: CommunityPack): Row[] => p.communities.map((c) => ({ ...c, keep: true }));
+/** A row opens ticked only where the subreddit is already on the accounts in
+ *  view, with Comments as they have it; elsewhere unticked, with the pack's
+ *  comment default. */
+function seed(row: PackCommunity, stat: Stat | undefined): Row {
+  return stat && stat.on > 0 ? { ...row, keep: true, comment: stat.comment > 0 } : { ...row, keep: false };
+}
 
 export default function CommunityPackDialog({ accounts, onClose }: { accounts: PackAccount[]; onClose: () => void }) {
   const [packs, setPacks] = useState<CommunityPack[] | null>(null);
@@ -48,10 +59,44 @@ export default function CommunityPackDialog({ accounts, onClose }: { accounts: P
 
   const fail = (err: unknown, fallback: string) => setError(err instanceof ApiError ? err.message : fallback);
 
+  // The accounts the rows describe: the ticked ones, or every account when none is.
+  const scope = useMemo(() => {
+    const ticked = accounts.filter((a) => picked.has(a.accountId));
+    return ticked.length ? ticked : accounts;
+  }, [accounts, picked]);
+  const statsFor = (list: PackAccount[]) => {
+    const m = new Map<string, Stat>();
+    for (const a of list) {
+      const joined = new Set(a.joined);
+      for (const c of a.communities) {
+        const st = m.get(c.name) ?? { on: 0, comment: 0, joined: 0 };
+        st.on += 1;
+        if (c.comment) st.comment += 1;
+        if (joined.has(c.name)) st.joined += 1;
+        m.set(c.name, st);
+      }
+    }
+    return m;
+  };
+  const stats = useMemo(() => statsFor(scope), [scope]);
+
+  /** Re-seed ticks and Comments from what the accounts in view have, keeping
+   *  keyword edits. Comments for a row not on them come from the saved pack. */
+  function reseed(list: PackAccount[], base: Row[] | PackCommunity[], pack?: CommunityPack) {
+    const st = statsFor(list);
+    const saved = new Map((pack ?? packs?.find((x) => x.id === packId))?.communities.map((c) => [c.name, c.comment]) ?? []);
+    setRows(base.map((r) => seed({ name: r.name, keywords: r.keywords, comment: saved.get(r.name) ?? r.comment }, st.get(r.name))));
+  }
+  function pick(next: Set<string>) {
+    setPicked(next);
+    const ticked = accounts.filter((a) => next.has(a.accountId));
+    reseed(ticked.length ? ticked : accounts, rows);
+  }
+
   function open(p: CommunityPack) {
     setPackId(p.id);
     setName(p.name);
-    setRows(toRows(p));
+    reseed(scope, p.communities, p);
     setDirty(false);
     setCreating(false);
     setResults(null);
@@ -66,6 +111,8 @@ export default function CommunityPackDialog({ accounts, onClose }: { accounts: P
         if (r.packs[0]) open(r.packs[0]);
       })
       .catch((err) => fail(err, 'Could not load the packs.'));
+    // Load once when the window opens; picking accounts re-seeds the rows itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const edit = (i: number, patch: Partial<Row>, persist = true) => {
@@ -152,7 +199,10 @@ export default function CommunityPackDialog({ accounts, onClose }: { accounts: P
 
   const kept = rows.filter((r) => r.keep);
   const chosen = accounts.filter((a) => picked.has(a.accountId));
-  const overCap = chosen.filter((a) => a.communityCount + kept.length > MAX_WARMUP_COMMUNITIES);
+  const overCap = chosen.filter((a) => {
+    const have = new Set(a.communities.map((c) => c.name));
+    return a.communities.length + kept.filter((r) => !have.has(r.name)).length > MAX_WARMUP_COMMUNITIES;
+  });
 
   async function apply() {
     setBusy('apply');
@@ -314,6 +364,12 @@ export default function CommunityPackDialog({ accounts, onClose }: { accounts: P
                 </div>
               )}
 
+              <p className="small" style={{ margin: 0 }}>
+                Showing what{' '}
+                <strong>{picked.size ? `the ${scope.length} ticked account${scope.length === 1 ? '' : 's'}` : `all ${scope.length} accounts`}</strong>{' '}
+                already have: a ticked row is on their lists, and Comments shows whether comments are allowed there.
+                Applying sets Comments as shown, including off, on the ticked accounts.
+              </p>
               <p className="text-dim small" style={{ margin: 0 }}>
                 Unticking only affects this apply; use the bin to take a subreddit out of the pack. Each account gets{' '}
                 {KEYWORDS_PER_ACCOUNT} of a subreddit&rsquo;s keywords at random. Comments only happen where the visit check
@@ -338,6 +394,7 @@ export default function CommunityPackDialog({ accounts, onClose }: { accounts: P
                     <a href={`https://www.reddit.com/r/${r.name}/`} target="_blank" rel="noopener noreferrer" className="strong-link small" style={{ minWidth: 150 }}>
                       r/{r.name} <ExternalLink size={11} style={{ verticalAlign: '-1px' }} />
                     </a>
+                    <RowStat stat={stats.get(r.name)} of={scope.length} />
                     <label className="small" style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}>
                       <input type="checkbox" checked={r.comment} onChange={(e) => edit(i, { comment: e.target.checked })} />
                       Comments
@@ -367,7 +424,7 @@ export default function CommunityPackDialog({ accounts, onClose }: { accounts: P
                 <strong className="small">Accounts</strong>
                 <button
                   className="btn btn-ghost btn-sm"
-                  onClick={() => setPicked(allPicked ? new Set() : new Set(accounts.map((a) => a.accountId)))}
+                  onClick={() => pick(allPicked ? new Set() : new Set(accounts.map((a) => a.accountId)))}
                 >
                   {allPicked ? 'None' : 'All'}
                 </button>
@@ -378,20 +435,18 @@ export default function CommunityPackDialog({ accounts, onClose }: { accounts: P
                   <input
                     type="checkbox"
                     checked={picked.has(a.accountId)}
-                    onChange={(e) =>
-                      setPicked((s) => {
-                        const n = new Set(s);
-                        if (e.target.checked) n.add(a.accountId);
-                        else n.delete(a.accountId);
-                        return n;
-                      })
-                    }
+                    onChange={(e) => {
+                      const n = new Set(picked);
+                      if (e.target.checked) n.add(a.accountId);
+                      else n.delete(a.accountId);
+                      pick(n);
+                    }}
                   />
                   <span style={{ minWidth: 0 }}>
                     {a.label}
                     <span className="text-dim">
                       {' '}
-                      · {a.status} · {a.communityCount} on list
+                      · {a.status} · {a.communities.length} on list
                     </span>
                   </span>
                 </label>
@@ -434,5 +489,19 @@ export default function CommunityPackDialog({ accounts, onClose }: { accounts: P
         {error && <p className="text-error small" style={{ margin: 0 }}>{error}</p>}
       </div>
     </>
+  );
+}
+
+function RowStat({ stat, of }: { stat: Stat | undefined; of: number }) {
+  if (!stat || stat.on === 0) return <span className="text-faint small">not assigned</span>;
+  const all = (n: number) => (of > 1 ? `${n}/${of}` : '');
+  return (
+    <span className="small" style={{ display: 'inline-flex', gap: 6 }}>
+      <span className="badge badge-no-dot">on {all(stat.on) || 'list'}</span>
+      <span className={`badge badge-no-dot ${stat.comment ? 'badge-success' : ''}`}>
+        {stat.comment ? `comments ${all(stat.comment) || 'on'}` : 'no comments'}
+      </span>
+      {stat.joined > 0 && <span className="badge badge-no-dot">joined {all(stat.joined) || ''}</span>}
+    </span>
   );
 }

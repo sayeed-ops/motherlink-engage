@@ -108,6 +108,9 @@ export async function applySuggestions(
   accountId: string,
   picks: { name: string; keywords: string[]; comment?: boolean }[],
   savedBy: string,
+  /** Also take Comment OFF a community already on the list when the pick says
+   *  no comments (community packs). The finder only ever adds. */
+  exactComment = false,
 ): Promise<{ added: number; updated: number; full: string[] }> {
   const account = await readAccount(accountId);
   const list: WarmupCommunity[] = normalizeCommunityList(account.warmupCommunities);
@@ -126,6 +129,7 @@ export async function applySuggestions(
       const keywords = normalizeKeywordList([...(existing.keywords ?? []), ...(row.keywords ?? [])]);
       if (keywords.length) existing.keywords = keywords;
       for (const role of row.roles) if (!existing.roles.includes(role)) existing.roles.push(role);
+      if (exactComment && !pick.comment) existing.roles = existing.roles.filter((r) => r !== 'comment');
       updated += 1;
       continue;
     }

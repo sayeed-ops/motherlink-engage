@@ -43,7 +43,7 @@ export async function applyPack(accountIds: string[], communities: PackCommunity
   const out: PackApplyResult[] = [];
   for (const accountId of accountIds) {
     try {
-      const r = await applySuggestions(accountId, variantForAccount(communities), savedBy);
+      const r = await applySuggestions(accountId, variantForAccount(communities), savedBy, true);
       out.push({ accountId, ...r });
     } catch (err) {
       out.push({ accountId, added: 0, updated: 0, full: [], error: err instanceof Error ? err.message : 'Failed.' });
