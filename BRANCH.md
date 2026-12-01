@@ -1,6 +1,16 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-11-23 · **in production** — everything below is on `main` as of 2026-11-23_
+_Last updated 2026-12-01 · **in production** — everything below is on `main` as of 2026-12-01_
+
+## Community packs (new)
+- **Accounts → Community packs**: add a named set of subreddits, with search keywords, to many accounts at once. Each account gets 3 of a subreddit's keywords at random and its own join order.
+- **Rows show what the accounts already have**: ticked if on their lists, with comment setting, and on/comments/joined counts. Untick a row to leave it out; untick Comments to turn comments off there.
+- **Priority subreddits**: one list for every account, set with the star or by pasting. An account joins its unjoined priority subreddits before anything else on its list.
+- Packs and the priority list live in the database, not the code.
+
+## Joining and list size
+- **Joining sessions a day** is now a range per stage in Settings → Autopilot (replaces the on/off switch and the 45% chance). Defaults: Lurker 0–1, First words 1, Regular 1–2.
+- **A warm-up list holds 100 subreddits**, up from 40.
 
 ## Autopilot comments (fixed)
 - **Comments can find threads again.** Reddit started refusing its community feeds to logged-out readers on 20 Nov, so every autopilot comment found nothing. When the feed is refused, the tool now reads each community's newest text posts through Crawlzo.
