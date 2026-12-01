@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { FieldPath } from 'firebase-admin/firestore';
 import { adminDb } from './admin';
 import { SLOT_LOGGED } from './autopilot';
 import { isPlatformAdmin, projectPermissions, type Caller } from './auth';
@@ -87,12 +88,86 @@ function statusOfJob(j: Record<string, unknown>, nowMs: number): ActivityStatus 
   return 'queued';
 }
 
-function stepsOf(j: Record<string, unknown>): ActivityRow['steps'] {
-  const trace = Array.isArray(j.approachTrace) ? (j.approachTrace as { ok?: boolean }[]) : [];
-  const planned = Array.isArray(j.warmupPlan) ? j.warmupPlan.length : Array.isArray(j.approachPlan) ? j.approachPlan.length : 0;
-  if (!planned && !trace.length) return null;
-  return { planned, ran: trace.length, failed: trace.filter((t) => t?.ok === false).length };
+// ---- Step counts, without downloading every session's plan and trace ----
+//
+// The plan and trace are most of a job's size (1.5 MB for a month of jobs), and
+// the list only needs four numbers from them. Those numbers are saved on the job
+// as `activitySummary` the first time a finished job is listed, stamped with the
+// job's updatedAt. Every write the agent makes to a job bumps updatedAt, so a
+// summary whose stamp no longer matches is stale and is worked out again.
+// Jobs still queued or running are always worked out from the full job.
+
+const SUMMARY_FIELD = 'activitySummary';
+const FINISHED = new Set(['posted', 'completed', 'failed', 'cancelled']);
+/** The job fields the list needs: everything except the plans and traces. */
+const LIST_FIELDS = [
+  'kind', 'warmupKind', 'platform', 'status', 'notBeforeMs', 'createdAt', 'updatedAt', 'accountId', 'projectId',
+  'autopilot', 'subreddit', 'error', 'claimedAt', 'completedAt', 'permalink', 'threadUrl', 'postTitle', 'body', SUMMARY_FIELD,
+];
+
+interface JobSummary {
+  planned: number;
+  ran: number;
+  failed: number;
+  /** null when the job has no trace at all. */
+  upvotes: number | null;
 }
+
+function summarize(j: Record<string, unknown>): JobSummary {
+  const trace = Array.isArray(j.approachTrace) ? (j.approachTrace as { ok?: boolean; upvoted?: boolean }[]) : [];
+  const planned = Array.isArray(j.warmupPlan) ? j.warmupPlan.length : Array.isArray(j.approachPlan) ? j.approachPlan.length : 0;
+  return {
+    planned,
+    ran: trace.length,
+    failed: trace.filter((t) => t?.ok === false).length,
+    upvotes: Array.isArray(j.approachTrace) ? trace.filter((t) => t?.upvoted === true).length : null,
+  };
+}
+
+function savedSummary(j: Record<string, unknown>): JobSummary | null {
+  const s = j[SUMMARY_FIELD] as (JobSummary & { at?: number }) | undefined;
+  const stamp = toMs(j.updatedAt);
+  if (!s || typeof s !== 'object' || !FINISHED.has(String(j.status)) || !stamp || s.at !== stamp) return null;
+  return { planned: Number(s.planned) || 0, ran: Number(s.ran) || 0, failed: Number(s.failed) || 0, upvotes: typeof s.upvotes === 'number' ? s.upvotes : null };
+}
+
+/** Step counts for these jobs: saved ones as they are, the rest read in full
+ *  (and saved, when the job is finished). */
+async function summariesFor(docs: FirebaseFirestore.QueryDocumentSnapshot[]): Promise<Map<string, JobSummary>> {
+  const out = new Map<string, JobSummary>();
+  const missing: FirebaseFirestore.DocumentReference[] = [];
+  for (const d of docs) {
+    const saved = savedSummary(d.data());
+    if (saved) out.set(d.id, saved);
+    else missing.push(d.ref);
+  }
+  if (!missing.length) return out;
+  const full = await adminDb().getAll(...missing);
+  const toSave: [FirebaseFirestore.DocumentReference, JobSummary & { at: number }][] = [];
+  for (const snap of full) {
+    if (!snap.exists) continue;
+    const j = snap.data() as Record<string, unknown>;
+    const sum = summarize(j);
+    out.set(snap.id, sum);
+    const stamp = toMs(j.updatedAt);
+    if (FINISHED.has(String(j.status)) && stamp) toSave.push([snap.ref, { ...sum, at: stamp }]);
+  }
+  // update() leaves updatedAt as it is, so the stamp stays valid. Saving is a
+  // shortcut for next time: if it fails, the list is still right.
+  try {
+    for (let i = 0; i < toSave.length; i += 400) {
+      const batch = adminDb().batch();
+      for (const [ref, sum] of toSave.slice(i, i + 400)) batch.update(ref, { [SUMMARY_FIELD]: sum });
+      await batch.commit();
+    }
+  } catch {
+    /* recomputed next time */
+  }
+  return out;
+}
+
+const stepsOf = (s: JobSummary | undefined): ActivityRow['steps'] =>
+  !s || (!s.planned && !s.ran) ? null : { planned: s.planned, ran: s.ran, failed: s.failed };
 
 export interface ActivityQuery {
   /** One account only (the account Dashboard). */
@@ -110,15 +185,26 @@ export async function listActivity(caller: Caller, query: ActivityQuery): Promis
 
   // Everything below is read in parallel: one after another, the per-account
   // reads alone took 6-9 seconds with 13 accounts.
+  const jobsCol = adminDb().collection('jobs');
+  const inRange = (q: FirebaseFirestore.Query) =>
+    q.where('createdAt', '>=', new Date(sinceMs)).where('createdAt', '<=', new Date(untilMs)).orderBy('createdAt', 'desc').limit(MAX_ROWS * 2).select(...LIST_FIELDS);
   const [accountsSnap, jobDocs] = await Promise.all([
+    // Only the name and today's comment slots: the full account docs are ~10 KB each.
     query.accountId
-      ? adminDb().collection('accounts').doc(query.accountId).get().then((d) => (d.exists ? [d] : []))
-      : adminDb().collection('accounts').get().then((s) => s.docs),
-    // Jobs. One account: equality only, sorted here (no composite index). All
-    // accounts: a range on createdAt, which needs none either.
+      ? adminDb().collection('accounts').where(FieldPath.documentId(), '==', query.accountId).select('label', 'autopilot.lastPlan.comments').get().then((s) => s.docs)
+      : adminDb().collection('accounts').select('label', 'autopilot.lastPlan.comments').get().then((s) => s.docs),
+    // Jobs in the date range, without their plans and traces. One account uses
+    // the accountId + createdAt index (firestore.indexes.json); until that index
+    // exists, it falls back to all of the account's jobs, filtered here.
     query.accountId
-      ? adminDb().collection('jobs').where('accountId', '==', query.accountId).get().then((s) => s.docs)
-      : adminDb().collection('jobs').where('createdAt', '>=', new Date(sinceMs)).orderBy('createdAt', 'desc').limit(MAX_ROWS * 2).get().then((s) => s.docs),
+      ? inRange(jobsCol.where('accountId', '==', query.accountId))
+          .get()
+          .then((s) => s.docs)
+          .catch((err: { code?: number }) => {
+            if (err?.code !== 9) throw err; // 9 = FAILED_PRECONDITION: index not built yet
+            return jobsCol.where('accountId', '==', query.accountId).select(...LIST_FIELDS).get().then((s) => s.docs);
+          })
+      : inRange(jobsCol).get().then((s) => s.docs),
   ]);
   const labels = new Map(accountsSnap.map((d) => [d.id, String(d.get('label') ?? d.id)]));
   const perAccount = await Promise.all(
@@ -130,13 +216,19 @@ export async function listActivity(caller: Caller, query: ActivityQuery): Promis
     ),
   );
 
+  const atOf = (j: Record<string, unknown>) => (Number(j.notBeforeMs) > 0 ? Number(j.notBeforeMs) : toMs(j.createdAt));
+  const listedJobs = jobDocs.filter((d) => {
+    const at = atOf(d.data());
+    return at >= sinceMs && at <= untilMs;
+  });
+  const summaries = await summariesFor(listedJobs);
+
   const rows: ActivityRow[] = [];
   const projectIds = new Set<string>();
-  for (const d of jobDocs) {
+  for (const d of listedJobs) {
     const j = d.data();
-    const created = toMs(j.createdAt);
-    const at = Number(j.notBeforeMs) > 0 ? Number(j.notBeforeMs) : created;
-    if (at < sinceMs || at > untilMs) continue;
+    const at = atOf(j);
+    const summary = summaries.get(d.id);
     const accountId = String(j.accountId ?? '');
     const type = typeOfJob(j);
     const projectId = String(j.projectId ?? '');
@@ -155,8 +247,8 @@ export async function listActivity(caller: Caller, query: ActivityQuery): Promis
       atMs: at,
       startedAtMs: toMs(j.claimedAt),
       finishedAtMs: toMs(j.completedAt),
-      steps: stepsOf(j),
-      upvotes: Array.isArray(j.approachTrace) ? (j.approachTrace as { upvoted?: boolean }[]).filter((t) => t?.upvoted === true).length : null,
+      steps: stepsOf(summary),
+      upvotes: summary?.upvotes ?? null,
       permalink: String(j.permalink ?? ''),
       threadUrl: String(j.threadUrl ?? ''),
       threadTitle: String(j.postTitle ?? ''),

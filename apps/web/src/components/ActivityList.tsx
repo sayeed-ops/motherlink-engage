@@ -164,12 +164,35 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
   // "Load older" still pages back in steps of the same size.
   const fetchDays = range === '30' ? 30 : 7;
   const base = `/api/activity?days=${fetchDays}${accountId ? `&accountId=${encodeURIComponent(accountId)}` : ''}`;
+  // The last list loaded is shown at once (kept for this browser tab), then
+  // replaced when the fresh one arrives.
+  const [refreshing, setRefreshing] = useState(false);
   const load = useCallback(async () => {
+    const cacheKey = `activity:${base}`;
     try {
-      setFeed(await apiGet<Feed>(base));
+      const cached = sessionStorage.getItem(cacheKey);
+      if (cached) {
+        setFeed(JSON.parse(cached) as Feed);
+        setNow(Date.now());
+      }
+    } catch {
+      /* no cache */
+    }
+    setRefreshing(true);
+    try {
+      const fresh = await apiGet<Feed>(base);
+      setFeed(fresh);
       setNow(Date.now());
+      setError(null);
+      try {
+        sessionStorage.setItem(cacheKey, JSON.stringify(fresh));
+      } catch {
+        /* storage full: just no cache */
+      }
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not load the activity.');
+    } finally {
+      setRefreshing(false);
     }
   }, [base]);
   useEffect(() => {
@@ -297,6 +320,7 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
       </p>
       {error && <p className="text-error small">{error}</p>}
       {!feed && !error && <p className="text-dim small">Loading activity…</p>}
+      {feed && refreshing && <p className="text-faint small">Updating…</p>}
 
       {feed && (
         <>
