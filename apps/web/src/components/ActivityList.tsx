@@ -157,10 +157,13 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
   const [origin, setOrigin] = useState('');
   const [status, setStatus] = useState('');
   const [project, setProject] = useState('');
-  const [range, setRange] = useState<Range>('30');
+  const [range, setRange] = useState<Range>('7');
   const [upcoming, setUpcoming] = useState(false);
 
-  const base = `/api/activity?days=30${accountId ? `&accountId=${encodeURIComponent(accountId)}` : ''}`;
+  // Fetch only what the date filter needs: a week unless 30 days is chosen.
+  // "Load older" still pages back in steps of the same size.
+  const fetchDays = range === '30' ? 30 : 7;
+  const base = `/api/activity?days=${fetchDays}${accountId ? `&accountId=${encodeURIComponent(accountId)}` : ''}`;
   const load = useCallback(async () => {
     try {
       setFeed(await apiGet<Feed>(base));

@@ -97,7 +97,7 @@ function stepsOf(j: Record<string, unknown>): ActivityRow['steps'] {
 export interface ActivityQuery {
   /** One account only (the account Dashboard). */
   accountId?: string;
-  /** Rows from this many days back (default 30). */
+  /** Rows from this many days back (default 7). */
   days?: number;
   /** For "Load older": rows before this instant. */
   beforeMs?: number;
@@ -106,18 +106,29 @@ export interface ActivityQuery {
 export async function listActivity(caller: Caller, query: ActivityQuery): Promise<{ rows: ActivityRow[]; oldestMs: number; truncated: boolean }> {
   const nowMs = Date.now();
   const untilMs = query.beforeMs ?? nowMs + 2 * DAY_MS; // planned sessions run ahead of now
-  const sinceMs = (query.beforeMs ?? nowMs) - Math.max(1, Math.min(365, query.days ?? 30)) * DAY_MS;
+  const sinceMs = (query.beforeMs ?? nowMs) - Math.max(1, Math.min(365, query.days ?? 7)) * DAY_MS;
 
-  const accountsSnap = query.accountId
-    ? [await adminDb().collection('accounts').doc(query.accountId).get()].filter((d) => d.exists)
-    : (await adminDb().collection('accounts').get()).docs;
+  // Everything below is read in parallel: one after another, the per-account
+  // reads alone took 6-9 seconds with 13 accounts.
+  const [accountsSnap, jobDocs] = await Promise.all([
+    query.accountId
+      ? adminDb().collection('accounts').doc(query.accountId).get().then((d) => (d.exists ? [d] : []))
+      : adminDb().collection('accounts').get().then((s) => s.docs),
+    // Jobs. One account: equality only, sorted here (no composite index). All
+    // accounts: a range on createdAt, which needs none either.
+    query.accountId
+      ? adminDb().collection('jobs').where('accountId', '==', query.accountId).get().then((s) => s.docs)
+      : adminDb().collection('jobs').where('createdAt', '>=', new Date(sinceMs)).orderBy('createdAt', 'desc').limit(MAX_ROWS * 2).get().then((s) => s.docs),
+  ]);
   const labels = new Map(accountsSnap.map((d) => [d.id, String(d.get('label') ?? d.id)]));
-
-  // Jobs. One account: equality only, sorted here (no composite index). All
-  // accounts: a range on createdAt, which needs none either.
-  const jobDocs = query.accountId
-    ? (await adminDb().collection('jobs').where('accountId', '==', query.accountId).get()).docs
-    : (await adminDb().collection('jobs').where('createdAt', '>=', new Date(sinceMs)).orderBy('createdAt', 'desc').limit(MAX_ROWS * 2).get()).docs;
+  const perAccount = await Promise.all(
+    accountsSnap.map((acc) =>
+      Promise.all([
+        acc.ref.collection('commentDrafts').where('createdAtMs', '>=', sinceMs).get(),
+        acc.ref.collection('autopilotLog').where('atMs', '>=', sinceMs).get(),
+      ]),
+    ),
+  );
 
   const rows: ActivityRow[] = [];
   const projectIds = new Set<string>();
@@ -155,8 +166,8 @@ export async function listActivity(caller: Caller, query: ActivityQuery): Promis
 
   // Warm-up comment scans that never became a job — the job row stands for the
   // ones that did. Pending ones still wait for a person on Comment karma.
-  for (const acc of accountsSnap) {
-    const drafts = await acc.ref.collection('commentDrafts').where('createdAtMs', '>=', sinceMs).get();
+  accountsSnap.forEach((acc, i) => {
+    const drafts = perAccount[i][0];
     for (const d of drafts.docs) {
       const r = normalizeDraft(d.id, d.data());
       if (!r || r.createdAtMs > untilMs) continue;
@@ -184,13 +195,13 @@ export async function listActivity(caller: Caller, query: ActivityQuery): Promis
         text: r.text ?? '',
       });
     }
-  }
+  });
 
   // Autopilot comment slots that ended with no comment record and no job:
   // failed, refused, missed, cancelled or found nothing before anything was written (a missing
   // key, the scan cut off, the account paused). Kept in autopilotLog; today's
   // plan is read as well so a slot from before that log existed still shows.
-  for (const acc of accountsSnap) {
+  accountsSnap.forEach((acc, i) => {
     const seen = new Set<number>();
     const add = (atMs: number, status: string, detail: string) => {
       if (!atMs || seen.has(atMs) || atMs < sinceMs || atMs > untilMs || !(SLOT_LOGGED.has(status) || SLOT_AHEAD.has(status))) return;
@@ -228,19 +239,22 @@ export async function listActivity(caller: Caller, query: ActivityQuery): Promis
         text: '',
       });
     };
-    const logged = await acc.ref.collection('autopilotLog').where('atMs', '>=', sinceMs).get();
+    const logged = perAccount[i][1];
     for (const d of logged.docs) add(Number(d.get('atMs')) || 0, String(d.get('status') ?? ''), String(d.get('detail') ?? ''));
     const slots = (acc.get('autopilot.lastPlan.comments') as { atMs?: number; status?: string; detail?: string; draftId?: string; jobId?: string }[] | undefined) ?? [];
     for (const c of slots) if (!c.draftId && !c.jobId) add(Number(c.atMs) || 0, String(c.status ?? ''), String(c.detail ?? ''));
-  }
+  });
 
   // Project replies: only for people in that project (owners/admins see all).
   const allowed = new Map<string, boolean>();
   const names = new Map<string, string>();
-  for (const pid of projectIds) {
-    allowed.set(pid, isPlatformAdmin(caller) || !!(await projectPermissions(caller, pid)));
-    if (allowed.get(pid)) names.set(pid, String((await adminDb().collection('projects').doc(pid).get()).get('name') ?? pid));
-  }
+  await Promise.all(
+    [...projectIds].map(async (pid) => {
+      const ok = isPlatformAdmin(caller) || !!(await projectPermissions(caller, pid));
+      allowed.set(pid, ok);
+      if (ok) names.set(pid, String((await adminDb().collection('projects').doc(pid).get()).get('name') ?? pid));
+    }),
+  );
   const visible = rows
     .filter((r) => !r.projectId || allowed.get(r.projectId))
     .map((r) => (r.projectId ? { ...r, projectName: names.get(r.projectId) ?? r.projectId } : r))
