@@ -38,6 +38,10 @@ const COMMENT_LABEL: Record<string, string> = {
 
 interface View {
   enabled: boolean;
+  /** This account's own comment switch. */
+  comments: boolean;
+  /** Settings → Autopilot's switch for every account. */
+  commentsGlobal: boolean;
   timezone: string;
   ownTimezone: string;
   day: number;
@@ -170,10 +174,20 @@ export default function AutopilotPanel({ accountId, canManage }: { accountId: st
             </p>
           </div>
           {canManage && (
-            <label className="row small" style={{ gap: 8, cursor: 'pointer' }}>
-              <input type="checkbox" checked={view.enabled} disabled={busy} onChange={(e) => send({ enabled: e.target.checked })} />
-              <strong>{view.enabled ? 'On' : 'Off'}</strong>
-            </label>
+            <div className="stack" style={{ gap: 6, alignItems: 'flex-end' }}>
+              <label className="row small" style={{ gap: 8, cursor: 'pointer' }}>
+                <input type="checkbox" checked={view.enabled} disabled={busy} onChange={(e) => send({ enabled: e.target.checked })} />
+                <strong>{view.enabled ? 'On' : 'Off'}</strong>
+              </label>
+              <label
+                className="row small"
+                style={{ gap: 8, cursor: 'pointer' }}
+                title="Let the autopilot comment from this account. Off: it only browses and joins; today's comments that have not started are cancelled."
+              >
+                <input type="checkbox" checked={view.comments} disabled={busy} onChange={(e) => send({ comments: e.target.checked })} />
+                Comments {view.comments ? 'on' : 'off'}
+              </label>
+            </div>
           )}
         </div>
 
@@ -184,6 +198,11 @@ export default function AutopilotPanel({ accountId, canManage }: { accountId: st
         </div>
 
         {view.enabled && view.paused && <p className="text-warning small">Paused: {view.paused}</p>}
+        {view.comments && !view.commentsGlobal && (
+          <p className="text-dim small" style={{ margin: '6px 0 0' }}>
+            Comments are on for this account, but switched off for every account on <Link href="/settings/autopilot">Settings → Autopilot</Link>, so none are planned.
+          </p>
+        )}
         {nextPlan && !view.paused && (
           <p className="text-dim small" style={{ margin: '6px 0 0' }}>
             {nextPlan.due
@@ -215,7 +234,7 @@ export default function AutopilotPanel({ accountId, canManage }: { accountId: st
                 Re-plan today
               </button>
             )}
-            {view.enabled && (
+            {view.enabled && view.comments && (
               <button
                 className="btn btn-ghost btn-sm"
                 disabled={busy}

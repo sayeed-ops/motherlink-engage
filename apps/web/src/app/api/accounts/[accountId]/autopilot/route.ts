@@ -8,7 +8,7 @@ import { writeActivityLog } from '@/server/activityLog';
 import { isTimezone, stageFor } from '@/modules/reddit/autopilot';
 import { warmupDayFor } from '@/modules/reddit/warmupWalk';
 
-// POST /api/accounts/[accountId]/autopilot  { enabled?, timezone?, replan?, runComment? }
+// POST /api/accounts/[accountId]/autopilot  { enabled?, comments?, timezone?, replan?, runComment? }
 //
 // Switch the account's warm-up autopilot on or off, set its time zone, or plan
 // the rest of today again. Switching on plans what is left of today straight
@@ -26,7 +26,7 @@ export const GET = withAuth<Ctx>(async (_req: Request, caller: Caller, ctx: Ctx)
   const account = await getAccount(accountId);
   if (!account) return badRequest('No such account.');
   const settings = await getAutopilotSettings();
-  const ap = (account.autopilot ?? {}) as { enabled?: boolean; timezone?: string; lastPlan?: { sessions?: { jobId?: string }[] } };
+  const ap = (account.autopilot ?? {}) as { enabled?: boolean; commentsOff?: boolean; timezone?: string; lastPlan?: { sessions?: { jobId?: string }[] } };
   const startedAtMs = (account.warmupStartedAt as { toMillis?: () => number } | undefined)?.toMillis?.() ?? 0;
   const day = startedAtMs ? warmupDayFor(startedAtMs, Date.now()) : 0;
   const ids = (ap.lastPlan?.sessions ?? []).map((s) => s.jobId).filter((x): x is string => !!x);
@@ -35,6 +35,8 @@ export const GET = withAuth<Ctx>(async (_req: Request, caller: Caller, ctx: Ctx)
   for (const j of jobs) if (j.exists) status[j.id] = { status: String(j.get('status') ?? ''), error: String(j.get('error') ?? '').slice(0, 160) };
   return NextResponse.json({
     enabled: ap.enabled === true,
+    comments: ap.commentsOff !== true,
+    commentsGlobal: settings.commentsEnabled,
     timezone: timezoneOf(account, settings),
     ownTimezone: typeof ap.timezone === 'string' ? ap.timezone : '',
     day,
@@ -52,7 +54,7 @@ export const POST = withAuth<Ctx>(async (req: Request, caller: Caller, ctx: Ctx)
   requireGlobalPermission(caller, 'accounts.manage');
   const { accountId } = await ctx.params;
   if (!(await accountExists(accountId))) return badRequest('No such account.');
-  const body = await jsonBody<{ enabled?: unknown; timezone?: unknown; replan?: unknown; runComment?: unknown }>(req);
+  const body = await jsonBody<{ enabled?: unknown; comments?: unknown; timezone?: unknown; replan?: unknown; runComment?: unknown }>(req);
 
   // "Run a comment now": a slot due now; the next 5-minute check runs it.
   if (body.runComment === true) {
@@ -62,6 +64,22 @@ export const POST = withAuth<Ctx>(async (req: Request, caller: Caller, ctx: Ctx)
     return NextResponse.json({
       ok: true,
       result: { outcome: 'planned', detail: 'A comment is due now. The next check, within about 5 minutes, runs it; this table updates by itself.' },
+    });
+  }
+
+  // This account's comments on or off. Off cancels today's comment slots that
+  // have not started; on applies from the next plan (or "Run a comment now").
+  if (typeof body.comments === 'boolean') {
+    await setAccountAutopilot(accountId, { comments: body.comments });
+    await writeActivityLog({ caller, action: body.comments ? 'warmup.autopilot_comments_on' : 'warmup.autopilot_comments_off', targetType: 'account', targetId: accountId, targetName: accountId, metadata: {} });
+    return NextResponse.json({
+      ok: true,
+      result: {
+        outcome: 'saved',
+        detail: body.comments
+          ? 'Comments on for this account, from the next plan. To comment today, use “Run a comment now”.'
+          : 'Comments off for this account. Today’s comments that had not started are cancelled; browsing and joining carry on.',
+      },
     });
   }
 

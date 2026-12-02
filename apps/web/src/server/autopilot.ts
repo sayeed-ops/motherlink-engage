@@ -51,9 +51,15 @@ export async function saveAutopilotSettings(raw: unknown, uid: string, byName: s
 
 interface AccountAutopilot {
   enabled?: boolean;
+  /** Comments switched off for this account only (sessions still run). */
+  commentsOff?: boolean;
   timezone?: string;
   lastPlannedDate?: string;
 }
+
+/** This account's own comment switch (the Autopilot tab). Off overrides the
+ *  global Settings → Autopilot switch; on just follows it. */
+export const commentsOffFor = (account: Record<string, unknown>): boolean => readAutopilot(account).commentsOff === true;
 
 function readAutopilot(account: Record<string, unknown>): AccountAutopilot {
   const a = account.autopilot;
@@ -95,7 +101,7 @@ export async function cancelPlannedSessions(accountId: string): Promise<number> 
 
 export async function setAccountAutopilot(
   accountId: string,
-  change: { enabled?: boolean; timezone?: string | null },
+  change: { enabled?: boolean; comments?: boolean; timezone?: string | null },
 ): Promise<void> {
   const patch: Record<string, unknown> = { updatedAt: FieldValue.serverTimestamp() };
   if (typeof change.enabled === 'boolean') {
@@ -107,8 +113,22 @@ export async function setAccountAutopilot(
       patch['autopilot.lastPlan'] = FieldValue.delete();
     }
   }
+  if (typeof change.comments === 'boolean') {
+    patch['autopilot.commentsOff'] = !change.comments;
+    if (!change.comments) await cancelPlannedCommentSlots(accountId, 'Comments switched off for this account.');
+  }
   if (change.timezone !== undefined) patch['autopilot.timezone'] = change.timezone && isTimezone(change.timezone) ? change.timezone : FieldValue.delete();
   await adminDb().collection('accounts').doc(accountId).update(patch);
+}
+
+/** Cancel today's comment slots that have not started. */
+async function cancelPlannedCommentSlots(accountId: string, detail: string): Promise<void> {
+  const ref = adminDb().collection('accounts').doc(accountId);
+  await adminDb().runTransaction(async (tx) => {
+    const comments = ((await tx.get(ref)).get('autopilot.lastPlan.comments') as CommentSlot[] | undefined) ?? [];
+    if (!comments.some((c) => c.status === 'planned')) return;
+    tx.update(ref, { 'autopilot.lastPlan.comments': comments.map((c) => (c.status === 'planned' ? { ...c, status: 'cancelled', detail } : c)) });
+  });
 }
 
 export interface TickResult {
@@ -154,7 +174,7 @@ export async function planAccount(
     nowMs,
     warmupDay: warmupDayFor(startedAtMs, nowMs),
     canFollow: joinTargetsOf(account).length > 0,
-    canComment: canCommentOn(account),
+    canComment: !commentsOffFor(account) && canCommentOn(account),
     random: Math.random,
   });
 
@@ -272,6 +292,7 @@ export async function addCommentSlotNow(accountId: string, settings: AutopilotSe
     const account = (snap.data() ?? {}) as Record<string, unknown>;
     const ap = account.autopilot as { enabled?: boolean; lastPlan?: { date?: string; timezone?: string; comments?: CommentSlot[] } } | undefined;
     if (ap?.enabled !== true) return 'Switch the autopilot on for this account first.';
+    if (commentsOffFor(account)) return 'Comments are switched off for this account. Turn them on first.';
     const paused = pauseReason(account);
     if (paused) return paused;
     const plan = ap.lastPlan;
@@ -310,6 +331,10 @@ export async function runDueComments(settings: AutopilotSettings, nowMs = Date.n
       if (slot.status !== 'planned' || slot.atMs > nowMs) continue;
       if (!settings.commentsEnabled) {
         await setSlot(d.id, slot.atMs, { status: 'cancelled', detail: 'Autopilot comments were switched off.' }, (c) => c.status === 'planned');
+        continue;
+      }
+      if (commentsOffFor(account)) {
+        await setSlot(d.id, slot.atMs, { status: 'cancelled', detail: 'Comments switched off for this account.' }, (c) => c.status === 'planned');
         continue;
       }
       const tz = plan?.timezone || timezoneOf(account, settings);
