@@ -1,6 +1,14 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-01 · **in production** — everything below is on `main` as of 2026-12-01_
+_Last updated 2026-12-03 · **in production** — everything below is on `main` as of 2026-12-02_
+
+## Comments on or off for one account (new)
+- **Warm-up → Autopilot tab → Comments on/off**: stop autopilot comments for one account while its browsing and joining carry on. Turning it off cancels that account's comments still planned for today, and "Run a comment now" is hidden while it is off.
+- The switch on Settings → Autopilot still turns comments off for every account; the tab says so when it is off.
+
+## Activity loads faster (new)
+- **Accounts → Activity opens in about 2–3 seconds** instead of 12–18. It shows the **last 7 days** by default; 30 days and "Load older" are still there.
+- Opening Activity again shows the last list at once while it updates in the background.
 
 ## Community packs (new)
 - **Accounts → Community packs**: add a named set of subreddits, with search keywords, to many accounts at once. Each account gets 3 of a subreddit's keywords at random and its own join order.
