@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { modelByRef } from '@/lib/llm/catalog';
 import { requireProjectPermission, type Caller } from '@/server/auth';
 import { withAuth, jsonBody, badRequest } from '@/server/route';
 import { buildAnalysisPrompt, ANALYSIS_PROMPT_VERSION } from '@/modules/reddit/prompts';
@@ -136,14 +137,14 @@ export const POST = withAuth<Ctx>(async (req: Request, caller: Caller, ctx: Ctx)
     parsed = JSON.parse(content);
   } catch {
     return NextResponse.json(
-      { error: 'DeepSeek output was not valid JSON.', raw: content.slice(0, 500) },
+      { error: `${modelByRef(model.ref)?.label ?? 'The model'} output was not valid JSON.`, raw: content.slice(0, 500) },
       { status: 502 },
     );
   }
 
   if (!isAnalysisJson(parsed)) {
     return NextResponse.json(
-      { error: 'DeepSeek output did not match the analysis schema.', raw: parsed },
+      { error: `${modelByRef(model.ref)?.label ?? 'The model'} output did not match the analysis schema.`, raw: parsed },
       { status: 502 },
     );
   }

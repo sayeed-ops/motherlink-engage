@@ -14,6 +14,7 @@ import 'server-only';
 // OpenRouter instead, which is what keeps this file the only transport we need.
 
 import type { LlmProviderMeta } from '@/lib/llm/types';
+import { modelByRef } from '@/lib/llm/catalog';
 import { LlmError, type LlmCallInput, type LlmCallResult, type ResolvedModel } from './types';
 import { describeNetworkError, isTransientNetworkError, withNetworkRetry } from '@/lib/netError';
 
@@ -23,6 +24,10 @@ interface RawResponse {
   error?: { message?: string };
 }
 
+/** Tokens a thinking model may spend reasoning, on top of the caller's own
+ *  budget. Measured: Sonnet 5 used 500-800 on analysis of long threads. */
+export const REASONING_BUDGET = 1024;
+
 // Errors are returned to the browser verbatim, so they use the provider's
 // display label ("DeepSeek"), not its id ("deepseek") — these strings are the
 // ones the old client produced and users have seen.
@@ -31,6 +36,15 @@ export async function callOpenAiCompatible(
   model: ResolvedModel,
   { system, user, temperature, maxTokens, json }: LlmCallInput,
 ): Promise<LlmCallResult> {
+  // A model that thinks by default spends part of `max_tokens` reasoning. Every
+  // caller sized its budget for the ANSWER (analysis asks for 800), so on a long
+  // thread Sonnet 5 used 709-799 of the 800 thinking and the JSON came back cut
+  // off — which OpenRouter closes into valid-but-incomplete JSON, surfacing as
+  // "did not match the analysis schema". So: cap the thinking, and add the cap
+  // on top, so the caller's budget is always left for the answer.
+  const thinks = Boolean(modelByRef(model.ref)?.thinks);
+  const reasoningBudget = thinks ? REASONING_BUDGET : 0;
+
   // One more try when the line drops — before the reply, or part-way through
   // it. An HTTP error is the provider answering, and is not retried.
   const send = () =>
@@ -45,7 +59,8 @@ export async function callOpenAiCompatible(
         ],
         ...(json ? { response_format: { type: 'json_object' } } : {}),
         temperature,
-        max_tokens: maxTokens,
+        max_tokens: maxTokens + reasoningBudget,
+        ...(thinks ? { reasoning: { max_tokens: reasoningBudget } } : {}),
       }),
     });
 

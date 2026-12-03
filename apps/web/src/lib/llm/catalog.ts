@@ -96,6 +96,7 @@ export const MODELS: readonly LlmModelMeta[] = [
     json: true,
     contextTokens: 1_000_000,
     speed: 'standard',
+    thinks: true,
   },
   {
     ref: 'openrouter:anthropic/claude-opus-5',
@@ -106,6 +107,7 @@ export const MODELS: readonly LlmModelMeta[] = [
     json: true,
     contextTokens: 1_000_000,
     speed: 'slow',
+    thinks: true,
     note: 'Most capable, slowest. Watch the 60s route timeout on analysis.',
   },
   {
@@ -117,6 +119,7 @@ export const MODELS: readonly LlmModelMeta[] = [
     json: true,
     contextTokens: 400_000,
     speed: 'standard',
+    thinks: true,
   },
   {
     ref: 'openrouter:google/gemini-3-pro',

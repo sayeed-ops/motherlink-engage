@@ -54,6 +54,15 @@ export interface LlmModelMeta {
   /** Rough latency class. The analyse route runs under `maxDuration = 60`, so a
    *  'slow' model is a genuine timeout risk the fast DeepSeek path never had. */
   speed: 'fast' | 'standard' | 'slow';
+  /** The model reasons before answering by default (through OpenRouter), and
+   *  those reasoning tokens count against `max_tokens`. Without headroom, a
+   *  call sized for the answer alone (analysis: 800) is spent thinking and the
+   *  JSON comes back cut short or empty. The transport caps the reasoning and
+   *  adds that cap on top of the caller's budget — see openaiCompat.ts.
+   *
+   *  Only set for models that already think: sending a reasoning budget to one
+   *  that doesn't (Haiku 4.5) switches thinking ON and adds cost. */
+  thinks?: boolean;
   note?: string;
 }
 
