@@ -1,8 +1,8 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-04 · everything below is **in production** except **Comment holds**, which is on this branch only_
+_Last updated 2026-12-04 · **in production** — everything below is on `main` as of 2026-12-04_
 
-## Comment holds after a removal by mods (new, branch only)
+## Comment holds after a removal by mods (new)
 - **Activity → a posted comment → Details → Removed by mods…**: choose why (not enough comment karma, account too new, or other) and the number the subreddit asked for. The account stops commenting there; it still browses and upvotes it.
 - **Choose which other accounts stop too**: the form lists every account (those commenting there first). Ticked ones are held; unticked ones are marked as already having enough and keep commenting. The rule also holds accounts added later until their karma is entered, and shows as a 🔒 badge on the community in each account's list.
 - **Has enough** on an account's hold lifts it without typing a number.
