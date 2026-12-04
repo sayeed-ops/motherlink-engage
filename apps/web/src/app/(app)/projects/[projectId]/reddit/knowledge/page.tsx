@@ -1,7 +1,7 @@
 'use client';
 
 import { use, useCallback, useEffect, useState } from 'react';
-import { Plus, Trash2, ExternalLink, FileJson2, Copy, Check } from 'lucide-react';
+import { Plus, Trash2, ExternalLink, FileJson2, Copy, Check, Pencil } from 'lucide-react';
 import PageHeader from '@/components/PageHeader';
 import ArrayInput from '@/components/reddit/ArrayInput';
 import { apiGet, apiPost, apiFetch, ApiError } from '@/lib/api';
@@ -49,7 +49,9 @@ const EMPTY: Form = {
 export default function KnowledgePage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = use(params);
   const [sources, setSources] = useState<Source[] | null>(null);
-  const [adding, setAdding] = useState(false);
+  // One form for add and edit: null = closed, 'new' = adding, else the source being edited.
+  const [editing, setEditing] = useState<string | null>(null);
+  const adding = editing !== null;
   const [form, setForm] = useState(EMPTY);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,8 +76,10 @@ export default function KnowledgePage({ params }: { params: Promise<{ projectId:
     }
   }, [projectId]);
 
+  // Loads from a timer, never synchronously in the effect body.
   useEffect(() => {
-    void load();
+    const t = setTimeout(() => void load(), 0);
+    return () => clearTimeout(t);
   }, [load]);
 
   // Company context for the "Copy AI prompt" button — best effort; the prompt
@@ -170,18 +174,41 @@ export default function KnowledgePage({ params }: { params: Promise<{ projectId:
     await load();
   }
 
+  function openEdit(s: Source) {
+    setForm({
+      type: s.type === 'pasted_text' ? 'pasted_text' : 'url',
+      title: s.title ?? '',
+      url: s.url ?? '',
+      summary: s.summary ?? '',
+      keyPoints: s.keyPoints ?? [],
+      answerAngles: s.answerAngles ?? [],
+      relatedProblems: s.relatedProblems ?? [],
+    });
+    setError(null);
+    setEditing(s.sourceId);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function close() {
+    setEditing(null);
+    setForm(EMPTY);
+  }
+
   async function add(e: React.FormEvent) {
     e.preventDefault();
     if (busy || !form.title.trim()) return;
     setBusy(true);
     setError(null);
     try {
-      await apiPost(`/api/projects/${projectId}/sources`, form);
-      setForm(EMPTY);
-      setAdding(false);
+      if (editing && editing !== 'new') {
+        await apiFetch(`/api/projects/${projectId}/sources/${editing}`, { method: 'PUT', body: JSON.stringify(form) });
+      } else {
+        await apiPost(`/api/projects/${projectId}/sources`, form);
+      }
+      close();
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not add that source.');
+      setError(err instanceof ApiError ? err.message : editing === 'new' ? 'Could not add that source.' : 'Could not save that source.');
     } finally {
       setBusy(false);
     }
@@ -208,7 +235,13 @@ export default function KnowledgePage({ params }: { params: Promise<{ projectId:
               <button className="btn btn-secondary btn-sm" onClick={() => setBulkOpen((o) => !o)}>
                 <FileJson2 size={14} /> Bulk import
               </button>
-              <button className="btn btn-primary btn-sm" onClick={() => setAdding(true)}>
+              <button
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  setForm(EMPTY);
+                  setEditing('new');
+                }}
+              >
                 <Plus size={14} /> Add source
               </button>
             </div>
@@ -276,7 +309,7 @@ export default function KnowledgePage({ params }: { params: Promise<{ projectId:
         {adding && (
           <section className="card">
             <div className="card-head">
-              <h3>New source</h3>
+              <h3>{editing === 'new' ? 'New source' : 'Edit source'}</h3>
             </div>
             <form className="stack" onSubmit={add}>
               <label className="field">
@@ -343,9 +376,9 @@ export default function KnowledgePage({ params }: { params: Promise<{ projectId:
               </label>
               <div className="row">
                 <button className="btn btn-primary btn-sm" type="submit" disabled={busy || !form.title.trim()}>
-                  {busy ? 'Adding…' : 'Add source'}
+                  {editing === 'new' ? (busy ? 'Adding…' : 'Add source') : busy ? 'Saving…' : 'Save'}
                 </button>
-                <button className="btn btn-ghost btn-sm" type="button" onClick={() => setAdding(false)}>
+                <button className="btn btn-ghost btn-sm" type="button" onClick={close}>
                   Cancel
                 </button>
               </div>
@@ -375,7 +408,15 @@ export default function KnowledgePage({ params }: { params: Promise<{ projectId:
               {sources.map((s) => (
                 <li key={s.sourceId} className="list-row">
                   <div style={{ minWidth: 0 }}>
-                    <strong>{s.title}</strong>
+                    <button
+                      type="button"
+                      className="btn-link"
+                      onClick={() => openEdit(s)}
+                      style={{ background: 'none', border: 0, padding: 0, font: 'inherit', fontWeight: 600, cursor: 'pointer', textAlign: 'left', color: 'inherit' }}
+                      title="Open and edit this source"
+                    >
+                      {s.title}
+                    </button>
                     {s.url && (
                       <div className="text-dim small">
                         <a href={s.url} target="_blank" rel="noreferrer">
@@ -389,13 +430,20 @@ export default function KnowledgePage({ params }: { params: Promise<{ projectId:
                       {s.relatedProblems.length} problems
                     </div>
                   </div>
+                  <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                  <button className="btn btn-secondary btn-sm btn-icon" onClick={() => openEdit(s)} aria-label={`Edit ${s.title}`} title="Edit">
+                    <Pencil size={14} />
+                  </button>
                   <button
                     className="btn btn-danger btn-sm btn-icon"
-                    onClick={() => remove(s.sourceId)}
+                    onClick={() => {
+                      if (confirm(`Delete “${s.title}”? Analyses already made keep what they saw.`)) void remove(s.sourceId);
+                    }}
                     aria-label={`Delete ${s.title}`}
                   >
                     <Trash2 size={14} />
                   </button>
+                  </div>
                 </li>
               ))}
             </ul>

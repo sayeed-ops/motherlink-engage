@@ -1,9 +1,52 @@
 import { NextResponse } from 'next/server';
+import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/server/admin';
 import { requireProjectPermission, type Caller } from '@/server/auth';
-import { withAuth } from '@/server/route';
+import { withAuth, jsonBody, badRequest } from '@/server/route';
 
 type Ctx = { params: Promise<{ projectId: string; sourceId: string }> };
+
+const strings = (v: unknown): string[] =>
+  Array.isArray(v)
+    ? v.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).map((s) => s.trim())
+    : [];
+
+// PUT — edit a source: the same fields and checks as adding one (../route.ts).
+// Analyses already made keep what they saw; the next analysis reads the edit.
+export const PUT = withAuth<Ctx>(async (req: Request, caller: Caller, ctx: Ctx) => {
+  const { projectId, sourceId } = await ctx.params;
+  await requireProjectPermission(caller, projectId, 'knowledge.manage');
+
+  const body = await jsonBody<{
+    type?: string;
+    title?: string;
+    url?: string | null;
+    summary?: string;
+    keyPoints?: unknown;
+    answerAngles?: unknown;
+    relatedProblems?: unknown;
+  }>(req);
+  const title = body.title?.trim();
+  if (!title) return badRequest('A title is required.');
+  const type = body.type === 'pasted_text' ? 'pasted_text' : 'url';
+  const url = type === 'url' ? body.url?.trim() || null : null;
+  if (url && !/^https?:\/\//i.test(url)) return badRequest('A source URL must start with http:// or https://');
+
+  const ref = adminDb().collection('projects').doc(projectId).collection('sources').doc(sourceId);
+  if (!(await ref.get()).exists) return badRequest('That source is no longer here.');
+  await ref.update({
+    type,
+    title,
+    url,
+    summary: body.summary?.trim() ?? '',
+    keyPoints: strings(body.keyPoints),
+    answerAngles: strings(body.answerAngles),
+    relatedProblems: strings(body.relatedProblems),
+    updatedBy: caller.uid,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  return NextResponse.json({ sourceId, saved: true });
+});
 
 export const DELETE = withAuth<Ctx>(async (_req: Request, caller: Caller, ctx: Ctx) => {
   const { projectId, sourceId } = await ctx.params;
