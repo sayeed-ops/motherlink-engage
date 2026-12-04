@@ -22,6 +22,7 @@ import {
   humanClickHandle,
   deepActiveElement,
   clearEditor,
+  HumanCheckError,
 } from './helpers.mjs';
 import { firstDifference, guardedInsert, guardedType, restoreOtherFields, sameText, snapshotOtherFields, TypingAborted } from '../typing.mjs';
 
@@ -74,7 +75,8 @@ async function readLoggedInUser(page) {
 // (live) hard-aborts. The logged-in check is enforced regardless.
 async function verifyLoggedInUser(page, expectedUsername, log, lenient) {
   if (!(await isLoggedIn(page))) {
-    throw new Error('ABORT: no account appears logged in on new reddit (no composer / account button) — check the AdsPower profile.');
+    // Signed out: flag the account like a human check, so it stops and Engage shows it.
+    throw new HumanCheckError({ reason: 'logged out', url: page.url(), text: 'No account appears logged in on new Reddit (no composer or account button).' });
   }
   const who = await readLoggedInUser(page);
   if (!who) {

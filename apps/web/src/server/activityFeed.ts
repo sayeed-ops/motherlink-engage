@@ -1,4 +1,5 @@
 import 'server-only';
+import { humanCheckHeadline, humanCheckOf } from '@/modules/accounts/humanCheck';
 
 import { FieldPath } from 'firebase-admin/firestore';
 import { adminDb } from './admin';
@@ -180,7 +181,18 @@ export interface ActivityQuery {
   beforeMs?: number;
 }
 
-export async function listActivity(caller: Caller, query: ActivityQuery): Promise<{ rows: ActivityRow[]; oldestMs: number; truncated: boolean }> {
+/** An account stopped by the agent: a human check, or signed out of Reddit. */
+export interface OpenCheck {
+  accountId: string;
+  label: string;
+  headline: string;
+  detectedAtMs: number;
+}
+
+export async function listActivity(
+  caller: Caller,
+  query: ActivityQuery,
+): Promise<{ rows: ActivityRow[]; oldestMs: number; truncated: boolean; openChecks: OpenCheck[] }> {
   const nowMs = Date.now();
   const untilMs = query.beforeMs ?? nowMs + 2 * DAY_MS; // planned sessions run ahead of now
   const sinceMs = (query.beforeMs ?? nowMs) - Math.max(1, Math.min(365, query.days ?? 7)) * DAY_MS;
@@ -193,8 +205,8 @@ export async function listActivity(caller: Caller, query: ActivityQuery): Promis
   const [accountsSnap, jobDocs] = await Promise.all([
     // Only the name and today's comment slots: the full account docs are ~10 KB each.
     query.accountId
-      ? adminDb().collection('accounts').where(FieldPath.documentId(), '==', query.accountId).select('label', 'autopilot.lastPlan.comments').get().then((s) => s.docs)
-      : adminDb().collection('accounts').select('label', 'autopilot.lastPlan.comments').get().then((s) => s.docs),
+      ? adminDb().collection('accounts').where(FieldPath.documentId(), '==', query.accountId).select('label', 'autopilot.lastPlan.comments', 'humanCheck').get().then((s) => s.docs)
+      : adminDb().collection('accounts').select('label', 'autopilot.lastPlan.comments', 'humanCheck').get().then((s) => s.docs),
     // Jobs in the date range, without their plans and traces. One account uses
     // the accountId + createdAt index (firestore.indexes.json); until that index
     // exists, it falls back to all of the account's jobs, filtered here.
@@ -356,7 +368,14 @@ export async function listActivity(caller: Caller, query: ActivityQuery): Promis
     .sort((a, b) => b.atMs - a.atMs);
   const truncated = visible.length > MAX_ROWS;
   const page = visible.slice(0, MAX_ROWS);
-  return { rows: page, oldestMs: page.length ? page[page.length - 1].atMs : sinceMs, truncated };
+  // Accounts the agent stopped, whatever the dates: shown at the top of Activity.
+  const openChecks: OpenCheck[] = accountsSnap.flatMap((acc) => {
+    const check = humanCheckOf(acc.data());
+    return check?.status === 'open'
+      ? [{ accountId: acc.id, label: labels.get(acc.id) ?? acc.id, headline: humanCheckHeadline(check), detectedAtMs: check.detectedAtMs }]
+      : [];
+  });
+  return { rows: page, oldestMs: page.length ? page[page.length - 1].atMs : sinceMs, truncated, openChecks };
 }
 
 // ---- One row's detail, fetched when it is opened ----

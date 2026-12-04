@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { ShieldAlert, ExternalLink } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
-import { humanCheckOf } from '@/modules/accounts/humanCheck';
+import { humanCheckOf, isSignedOutCheck } from '@/modules/accounts/humanCheck';
 
 // The account's "prove you are human" stop, where nobody can miss it.
 //
@@ -59,7 +59,11 @@ export default function HumanCheckBanner({
     <div className="hc-banner" role="alert">
       <ShieldAlert size={20} className="hc-icon" />
       <div className="hc-body">
-        <strong>Reddit asked this account to prove it is human. All automation for it is stopped.</strong>
+        <strong>
+          {isSignedOutCheck(check)
+            ? 'This account’s browser is signed out of Reddit (or Reddit asked it to log in again). All automation for it is stopped.'
+            : 'Reddit asked this account to prove it is human. All automation for it is stopped.'}
+        </strong>
         <p>
           It happened during {KIND_LABEL[check.kind] ?? 'a job'} on {new Date(check.detectedAtMs).toLocaleString()} (
           {check.reason}
@@ -68,8 +72,8 @@ export default function HumanCheckBanner({
           marked solved.
         </p>
         <p>
-          <strong>To fix:</strong> open this account&rsquo;s profile in AdsPower, solve the check by hand, then
-          press the button.
+          <strong>To fix:</strong> open this account&rsquo;s profile in AdsPower,{' '}
+          {isSignedOutCheck(check) ? 'sign in to Reddit as this account' : 'solve the check by hand'}, then press the button.
           {check.url && (
             <>
               {' '}

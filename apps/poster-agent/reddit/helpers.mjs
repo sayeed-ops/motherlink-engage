@@ -1027,7 +1027,11 @@ export async function dismissBlockingOverlay(page, log = () => {}) {
 
 export class HumanCheckError extends Error {
   constructor(info) {
-    super(`HUMAN CHECK — Reddit asked this account to prove it is human (${info.reason}). The job was stopped and the browser left open on it. Solve it by hand, then mark it solved on the account's page.`);
+    super(
+      info.reason === 'logged out' || info.reason === 'asked to log in'
+        ? `HUMAN CHECK — the profile is signed out of Reddit (${info.reason}). The job was stopped and the browser left open. Sign in by hand, then mark it solved on the account's page.`
+        : `HUMAN CHECK — Reddit asked this account to prove it is human (${info.reason}). The job was stopped and the browser left open on it. Solve it by hand, then mark it solved on the account's page.`,
+    );
     this.name = 'HumanCheckError';
     this.humanCheck = info;
   }
@@ -1047,7 +1051,34 @@ export function detectHumanCheckInPage() {
   const PROVIDERS = /recaptcha|hcaptcha|challenges\.cloudflare\.com|turnstile|arkoselabs|funcaptcha|captcha-delivery|geo\.captcha/i;
   const WORDS =
     /prove (that )?you('| a)?re (a )?human|prove your humanity|verify (that )?you('| a)?re (a )?human|human verification|are you a (robot|human)|confirm (that )?you('| a)?re (a )?human|complete the (captcha|security check)|i('| a)?m not a robot/i;
+  // Reddit's own stops: "we noticed automated / unusual activity", "verify it's
+  // you", "log in to continue", a locked or suspended account. Same narrow rules
+  // as WORDS: a dialog, the page title, or the heading of a short page.
+  const REDDIT_WORDS =
+    /automated (activity|behaviou?r|requests?)|unusual (activity|traffic)|suspicious activity|verify (it'?s|it is) (really )?you|confirm (it'?s|it is) (really )?you|log ?in to continue|sign ?in to continue|log back in|your account (has been|is|was) (locked|suspended|restricted|temporarily locked)|we('ve| have) (detected|noticed) (some )?(unusual|automated|suspicious)/i;
   const url = location.href;
+  const host = location.hostname || '';
+  const onReddit = /(^|\.)reddit\.com$/i.test(host);
+
+  if (onReddit) {
+    // Reddit's login, register or account-check pages.
+    if (/^accounts\.reddit\.com$/i.test(host) || /^\/(login|account\/login|register|verification|verify|account\/verify)(\/|\?|$)/i.test(location.pathname)) {
+      return { reason: 'asked to log in', url, text: document.title.slice(0, 120) };
+    }
+    // Logged out: the session is gone, so nothing the walk does counts for the
+    // account. New Reddit marks the signed-in user on <shreddit-app>; old Reddit
+    // gives <body> the class "loggedin". Both also need a visible "log in" link,
+    // so a page that has not finished loading is never mistaken for one.
+    const app = document.querySelector('shreddit-app');
+    if (app && app.getAttribute('user-logged-in') !== 'true' && !document.querySelector('#expand-user-drawer-button, comment-composer-host')) {
+      const login = document.querySelector('#login-button, a[href*="/login"], faceplate-tracker[noun="login"] a, faceplate-tracker[noun="login"] button');
+      if (login || app.getAttribute('user-logged-in') === 'false') return { reason: 'logged out', url, text: 'The profile is not signed in to Reddit.' };
+    }
+    if (/^old\./i.test(host) && document.body && !document.body.classList.contains('loggedin') && document.querySelector('#header-bottom-right .login-required, #header-bottom-right a[href*="login"]')) {
+      return { reason: 'logged out', url, text: 'The profile is not signed in to Reddit.' };
+    }
+  }
+
   // A challenge URL — at the root of the site, never a path segment that could
   // be a community's name (r/captcha exists).
   if (/^https?:\/\/[^/]+\/(captcha|challenge)(\/|\?|#|$)|challenge-platform|cdn-cgi\/challenge/i.test(url)) {
@@ -1073,6 +1104,7 @@ export function detectHumanCheckInPage() {
       if (d.tagName === 'DIALOG' && !d.open) continue;
       const text = (d.textContent || '').trim().replace(/\s+/g, ' ');
       if (text && text.length < 600 && WORDS.test(text) && visible(d)) return { reason: 'verification prompt', url, text: text.slice(0, 160) };
+      if (onReddit && text && text.length < 600 && REDDIT_WORDS.test(text) && visible(d)) return { reason: 'Reddit asked to verify the account', url, text: text.slice(0, 160) };
     }
     for (const n of root.querySelectorAll('*')) if (n.shadowRoot) queue.push(n.shadowRoot);
   }
@@ -1080,11 +1112,15 @@ export function detectHumanCheckInPage() {
   // does on a page with almost nothing else on it. Never body text alone — a
   // feed post can be titled "are you a robot?" (caught by the test page).
   if (WORDS.test(document.title)) return { reason: 'verification page', url, text: document.title.slice(0, 160) };
+  if (onReddit && REDDIT_WORDS.test(document.title)) return { reason: 'Reddit asked to verify the account', url, text: document.title.slice(0, 160) };
   const body = (document.body ? document.body.innerText : '').trim();
   const heading = document.querySelector('h1, h2');
   const headingText = heading ? (heading.textContent || '').trim().replace(/\s+/g, ' ') : '';
   if (body.length < 800 && headingText.length < 120 && WORDS.test(headingText)) {
     return { reason: 'verification page', url, text: headingText };
+  }
+  if (onReddit && body.length < 1500 && headingText.length < 160 && REDDIT_WORDS.test(headingText)) {
+    return { reason: 'Reddit asked to verify the account', url, text: headingText };
   }
   return null;
 }

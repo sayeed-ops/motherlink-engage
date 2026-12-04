@@ -14,7 +14,7 @@ import { subscribe, q } from '@/lib/data';
 import { accountPostGate } from '@/modules/reddit/accountGate';
 import { useAuth } from '@/lib/context/AuthContext';
 import type { AccountStats, RedditAccountStatus } from '@/modules/reddit/types';
-import { humanCheckOf } from '@/modules/accounts/humanCheck';
+import { humanCheckHeadline, humanCheckOf } from '@/modules/accounts/humanCheck';
 import { accountPlatform, handleOf, PLATFORM_LABEL, type AccountPlatform } from '@/modules/accounts/platform';
 import { TRUST_LEVEL_LABEL } from '@/modules/shopify/forumUser';
 import { READY_AFTER_DAYS, READY_WARMUP_DAYS, warmupReadiness } from '@/modules/reddit/warmupReadiness';
@@ -57,6 +57,7 @@ interface Account {
   warmupDays: number;
   /** Reddit asked it to prove it is human and nobody has marked it solved. */
   humanCheckOpen: boolean;
+  humanCheckLine: string;
   /** Its AdsPower profile being created from Engage, or why that failed. */
   provisioning: Provisioning;
   /** Communities on its warm-up list, and whether comments are allowed there. */
@@ -139,6 +140,7 @@ export default function AccountsPage() {
           lastPostAtMs: ms(a.lastPostAt),
           warmupDays: ((a.warmupPlan as { days?: unknown[] } | undefined)?.days?.length as number) ?? 0,
           humanCheckOpen: humanCheckOf(a)?.status === 'open',
+          humanCheckLine: humanCheckOf(a)?.status === 'open' ? humanCheckHeadline(humanCheckOf(a)!) : '',
           createdAtMs: ms(a.createdAt),
           proxyIp: (a.proxyIp as AccountProxyIp | undefined) ?? null,
           warmupDaysDone: Number((a.warmupProgress as { days?: number } | undefined)?.days ?? 0),
@@ -297,7 +299,7 @@ export default function AccountsPage() {
                   </div>
                   {a.humanCheckOpen && (
                     <Link href={`/accounts/${a.accountId}`} className="alert alert-error small" style={{ marginBottom: 10, textDecoration: 'none' }}>
-                      Human check — automation stopped until it is solved.
+                      {a.humanCheckLine}
                     </Link>
                   )}
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { apiGet, ApiError } from '@/lib/api';
 import ApproachPlanView from '@/components/ApproachPlanView';
 import WarmupLoopView from '@/components/WarmupLoopView';
@@ -8,7 +9,7 @@ import PostReader from '@/components/PostReader';
 import { HoldsDueNotice, RemovedByModsForm } from '@/components/CommentHolds';
 import { HOLD_REASON_LABEL, type HoldReason } from '@/modules/reddit/commentHolds';
 import type { AccountPostContext } from '@/server/accountPosts';
-import type { ActivityRow, ActivityType, ActivityStatus } from '@/server/activityFeed';
+import type { ActivityRow, ActivityType, ActivityStatus, OpenCheck } from '@/server/activityFeed';
 import type { WarmupLoopPlan, WarmupTrace } from '@/modules/reddit/warmupWalk';
 
 // Everything the tool did with the accounts, in one filterable list — the only
@@ -49,6 +50,8 @@ interface Feed {
   rows: ActivityRow[];
   oldestMs: number;
   truncated: boolean;
+  /** Accounts the agent stopped (signed out, human check). Absent in an old cache. */
+  openChecks?: OpenCheck[];
 }
 
 const startOfDay = (ms: number) => {
@@ -239,7 +242,7 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
     try {
       const older = await apiGet<Feed>(`${base}&before=${feed.oldestMs}`);
       const seen = new Set(feed.rows.map((r) => r.key));
-      setFeed({ rows: [...feed.rows, ...older.rows.filter((r) => !seen.has(r.key))], oldestMs: older.oldestMs, truncated: older.truncated });
+      setFeed({ ...feed, rows: [...feed.rows, ...older.rows.filter((r) => !seen.has(r.key))], oldestMs: older.oldestMs, truncated: older.truncated });
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not load older activity.');
     } finally {
@@ -366,6 +369,17 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
       {!feed && !error && <p className="text-dim small">Loading activity…</p>}
       {feed && refreshing && <p className="text-faint small">Updating…</p>}
 
+      {(feed?.openChecks ?? []).map((c) => (
+        <Link
+          key={c.accountId}
+          href={`/accounts/${c.accountId}`}
+          className="alert alert-error small"
+          style={{ textDecoration: 'none' }}
+        >
+          <strong>{c.label}:</strong> {c.headline}
+          {c.detectedAtMs ? ` Since ${when(c.detectedAtMs)}.` : ''} Open the account to fix it.
+        </Link>
+      ))}
       <HoldsDueNotice accountId={accountId} />
       {feed && (
         <>

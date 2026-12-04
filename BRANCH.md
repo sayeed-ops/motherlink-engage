@@ -1,6 +1,11 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-04 · **in production** — everything below is on `main` as of 2026-12-04_
+_Last updated 2026-12-04 · everything below is **in production** except **Signed-out accounts are caught**, which is on this branch only_
+
+## Signed-out accounts are caught (new, branch only — needs `UPDATE.bat`)
+- **The agent now stops when an account is signed out of Reddit**, lands on Reddit's login page, or Reddit says it noticed automated or unusual activity ("verify it's you", "log in to continue", a locked account). Before, a warm-up session ran signed out and still counted as done.
+- It is treated like a "prove you are human" check: the job stops, the browser stays open, and nothing runs from that account until someone signs it in and presses **I've solved it** on the account page.
+- **You see it** as a red line at the top of Activity, on the account's card ("Signed out of Reddit — automation stopped…"), and as the banner on the account and its warm-up pages.
 
 ## Comment holds after a removal by mods (new)
 - **Activity → a posted comment → Details → Removed by mods…**: choose why (not enough comment karma, account too new, or other) and the number the subreddit asked for. The account stops commenting there; it still browses and upvotes it.

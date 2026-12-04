@@ -8,7 +8,7 @@ import { commentPairs } from '@/modules/reddit/commentKarma/pairs';
 import { joinedCommunities } from '@/modules/reddit/joined';
 import { normalizeCommunityList, normalizeKeywordList } from '@/modules/reddit/subreddits';
 import { accountPlatform } from '@/modules/accounts/platform';
-import { humanCheckRefusal } from '@/modules/accounts/humanCheck';
+import { humanCheckHeadline, humanCheckOf, humanCheckRefusal } from '@/modules/accounts/humanCheck';
 import { warmupDayFor } from '@/modules/reddit/warmupWalk';
 import {
   dayNeedsPlan,
@@ -79,7 +79,7 @@ export function pauseReason(account: Record<string, unknown>): string {
   const status = String(account.status ?? '');
   if (status === 'banned' || status === 'flagged') return `The account is ${status}.`;
   const hc = humanCheckRefusal(account);
-  if (hc) return 'A "prove you are human" check is waiting to be solved.';
+  if (hc) return humanCheckHeadline(humanCheckOf(account)!);
   return '';
 }
 

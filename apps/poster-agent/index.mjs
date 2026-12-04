@@ -29,7 +29,7 @@ import { runPlan } from './reddit/executor.mjs';
 import { WARMUP_TYPES, COMMENT_TYPES, LEAD_TYPES, FIRST_VISIT_TYPES } from './reddit/actions.mjs';
 import { readRecentCommunities } from './reddit/shortcuts.mjs';
 import { composeApproachPlan, describePlan } from './reddit/plan.mjs';
-import { autoHandleDialogs, deepQueryHandle, CancelledError } from './reddit/helpers.mjs';
+import { autoHandleDialogs, deepQueryHandle, CancelledError, HumanCheckError } from './reddit/helpers.mjs';
 import { postToShopify } from './shopify/post.mjs';
 import { openTaskTab } from './tabs.mjs';
 import { firstDifference, sameText } from './typing.mjs';
@@ -230,7 +230,8 @@ async function postComment({ wsEndpoint, threadUrl, redditPostId, expectedUserna
     await page.goto('https://old.reddit.com/', { waitUntil: 'domcontentloaded', timeout: 45000 });
     await sleep(rand(800, 1800));
     const who = await loggedInUser(page);
-    if (!who) throw new Error('ABORT: no user is logged in to this AdsPower profile.');
+    // Signed out: flag the account like a human check, so it stops and Engage shows it.
+    if (!who) throw new HumanCheckError({ reason: 'logged out', url: page.url(), text: 'No user is logged in to this AdsPower profile.' });
     if (expectedUsername && who.toLowerCase() !== String(expectedUsername).toLowerCase())
       throw new Error(`ABORT: profile is logged in as "${who}", expected "${expectedUsername}".`);
     if (!expectedUsername)

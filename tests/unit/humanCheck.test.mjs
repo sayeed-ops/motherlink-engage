@@ -40,3 +40,14 @@ test('no browsing vocabulary was widened for this', () => {
   assert.ok(!WARMUP_TYPES.has('post_comment'));
   assert.ok(COMMENT_TYPES.has('post_comment'));
 });
+
+test('a signed-out profile is stopped and shown as signed out, not as a CAPTCHA', async () => {
+  const { humanCheckHeadline, isSignedOutCheck } = await import('../../apps/web/src/modules/accounts/humanCheck.ts');
+  const out = humanCheckOf({ humanCheck: { ...open.humanCheck, reason: 'logged out' } });
+  assert.ok(isSignedOutCheck(out));
+  assert.match(humanCheckHeadline(out), /Signed out of Reddit/);
+  assert.match(humanCheckRefusal({ humanCheck: out }), /unsolved/);
+  assert.match(humanCheckHeadline(humanCheckOf(open)), /Human check/);
+  const e = new HumanCheckError({ reason: 'logged out', text: '', url: 'u' });
+  assert.match(e.message, /signed out of Reddit.*Sign in by hand/);
+});

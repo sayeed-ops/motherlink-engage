@@ -43,6 +43,19 @@ export function humanCheckOf(account: Record<string, unknown> | null | undefined
   };
 }
 
+/** The agent found the profile signed out of Reddit, or on Reddit's login page —
+ *  stopped and flagged the same way as a "prove you are human" check. */
+export function isSignedOutCheck(check: HumanCheck | null): boolean {
+  return !!check && (check.reason === 'logged out' || check.reason === 'asked to log in');
+}
+
+/** One line for a card or a notice. */
+export function humanCheckHeadline(check: HumanCheck): string {
+  if (isSignedOutCheck(check)) return 'Signed out of Reddit — automation stopped until someone signs in again.';
+  if (check.reason === 'Reddit asked to verify the account') return 'Reddit asked to verify this account — automation stopped until it is done.';
+  return 'Human check — automation stopped until it is solved.';
+}
+
 /** Why nothing may be queued for this account, or null when it may. */
 export function humanCheckRefusal(account: Record<string, unknown> | null | undefined): string | null {
   const check = humanCheckOf(account);
