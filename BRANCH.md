@@ -1,8 +1,11 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-04 · everything below is **in production** except **Signed-out accounts are caught**, which is on this branch only_
+_Last updated 2026-12-04 · everything below is **in production** (the agent side of **Signed-out accounts are caught** still needs `UPDATE.bat` on the server)_
 
-## Signed-out accounts are caught (new, branch only — needs `UPDATE.bat`)
+## Brand replies match the thread's length (new)
+- A reply that names the client is now sized like the other comments in the thread, the same as any reply. It used to be stretched to at least 45 words in threads of short comments.
+
+## Signed-out accounts are caught (new — agent part needs `UPDATE.bat`)
 - **The agent now stops when an account is signed out of Reddit**, lands on Reddit's login page, or Reddit says it noticed automated or unusual activity ("verify it's you", "log in to continue", a locked account). Before, a warm-up session ran signed out and still counted as done.
 - It is treated like a "prove you are human" check: the job stops, the browser stays open, and nothing runs from that account until someone signs it in and presses **I've solved it** on the account page.
 - **You see it** as a red line at the top of Activity, on the account's card ("Signed out of Reddit — automation stopped…"), and as the banner on the account and its warm-up pages.
