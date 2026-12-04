@@ -40,10 +40,6 @@ type Mention = RedditOpportunityAnalysis['mentionRecommendation'];
 
 /** The most a reply on a client's behalf runs, whatever the room does. */
 export const REPLY_MAX_WORDS = 200;
-/** Room a reply needs before a client mention can read as anything but a pitch.
- *  In a thread of eight-word comments the measured ceiling is raised to this for
- *  brand replies only. */
-export const BRAND_ROOM_WORDS = 45;
 
 function trim(s: string, max: number): string {
   const t = s.trim().replace(/\s+/g, ' ');
@@ -86,7 +82,6 @@ const outOfTen = (rate: number): number => Math.round(rate * 10);
 export function measureRoom(
   post: Pick<RedditPost, 'title' | 'body'>,
   comments: ThreadComment[],
-  mention: Mention,
 ): ReplyRoom {
   let profile = profileRoom(comments);
   // A thread of five to seven comments usually has fewer than MIN_SAMPLE scoring
@@ -99,7 +94,6 @@ export function measureRoom(
     const usable = comments.filter((c) => c.body.trim());
     if (usable.length >= MIN_SAMPLE) profile = profileRoom(usable.map((c) => ({ ...c, score: 1 })));
   }
-  const brand = mention !== 'no';
 
   if (!isConfident(profile)) {
     const postWords = countWords(`${post.title} ${post.body}`);
@@ -121,7 +115,8 @@ export function measureRoom(
   }
 
   const band = targetLength(profile);
-  const max = Math.min(REPLY_MAX_WORDS, brand ? Math.max(band.max, BRAND_ROOM_WORDS) : band.max);
+  // Brand replies get the same measured room as everyone else in the thread.
+  const max = Math.min(REPLY_MAX_WORDS, band.max);
   const min = Math.min(band.min, max);
   const target = Math.min(Math.max(band.target, min), max);
 
@@ -619,7 +614,7 @@ export async function draftProjectReply(deps: ReplyDeps, input: ReplyInput): Pro
   const mention = analysis.mentionRecommendation;
   const original = analysisAngle(analysis);
 
-  const room = measureRoom(post, comments, mention);
+  const room = measureRoom(post, comments);
 
   // --- 1. the angle, sharpened against the thread ---------------------------
   // With no comments there is nothing to sharpen it against, and the call would
