@@ -1,8 +1,8 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-05 · everything below is **in production** except **New brief and knowledge prompts**, which is on this branch only (the agent side of **Signed-out accounts are caught** still needs `UPDATE.bat` on the server)_
+_Last updated 2026-12-05 · everything below is **in production** (the agent side of **Signed-out accounts are caught** still needs `UPDATE.bat` on the server)_
 
-## New brief and knowledge prompts (new, branch only)
+## New brief and knowledge prompts (new)
 - **Reddit → Settings → Copy AI prompt** and **Reddit → Knowledge → Bulk import → Copy AI prompt** now copy the new prompts, word for word. Settings fills in the company you type; Knowledge fills in the project's saved details. Anything not known stays as `[INSERT …]`.
 - The previous prompts are kept unchanged in `apps/web/src/modules/reddit/import-prompts-v1.ts`, to go back to if needed.
 
