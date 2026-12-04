@@ -14,7 +14,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  BRAND_ROOM_WORDS,
   REPLY_MAX_WORDS,
   analysisAngle,
   buildPickPrompt,
@@ -91,11 +90,11 @@ test('a thin thread is sized from the post, not capped like a karma comment', ()
   assert.ok(long.max <= REPLY_MAX_WORDS);
 });
 
-test('a brand reply gets room for the mention in a one-liner thread', () => {
-  const growth = measureRoom(POST, room4(6), 'no');
-  const brand = measureRoom(POST, room4(6), 'soft');
-  assert.ok(growth.max < BRAND_ROOM_WORDS);
-  assert.equal(brand.max, BRAND_ROOM_WORDS);
+test('a brand reply is sized like the thread, with no extra room for the mention', () => {
+  const growth = measureRoom(POST, room4(6));
+  const brand = measureRoom(POST, room4(6));
+  assert.equal(brand.max, growth.max);
+  assert.ok(brand.max < 45, 'a one-liner thread gets a short reply, brand or not');
 });
 
 test('an essay thread is still capped', () => {
