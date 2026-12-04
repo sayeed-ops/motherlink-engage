@@ -9,6 +9,7 @@ import { accountPostGate } from '@/modules/reddit/accountGate';
 import { browseLeadFor } from '@/server/browseLead';
 import { routeHints } from '@/modules/reddit/joined';
 import { humanCheckRefusal } from '@/modules/accounts/humanCheck';
+import { holdRefusal } from '@/server/commentHolds';
 import type { RedditAccountStatus } from '@/modules/reddit/types';
 
 // POST /api/projects/:projectId/reddit/jobs
@@ -67,6 +68,10 @@ export const POST = withAuth<Ctx>(async (req: Request, caller: Caller, ctx: Ctx)
 
   const humanCheck = humanCheckRefusal(account);
   if (humanCheck) return badRequest(humanCheck);
+
+  // Removed there by the moderators before, and not cleared (server/commentHolds.ts).
+  const held = await holdRefusal(account as Record<string, unknown>, String(item.subreddit ?? ''));
+  if (held) return badRequest(held);
 
   if (await hasActiveJobForDraft(draftId)) {
     return badRequest('This reply is already queued.');

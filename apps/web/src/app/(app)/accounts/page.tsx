@@ -21,6 +21,7 @@ import { READY_AFTER_DAYS, READY_WARMUP_DAYS, warmupReadiness } from '@/modules/
 import { flagOf, placeOf, type AccountProxyIp } from '@/modules/accounts/proxyPool';
 import { normalizeCommunityList } from '@/modules/reddit/subreddits';
 import { joinedCommunities } from '@/modules/reddit/joined';
+import { autopilotTabHref, useHoldsReport } from '@/components/CommentHolds';
 
 // Posting identities — the Reddit accounts the tool can post FROM.
 //
@@ -155,6 +156,9 @@ export default function AccountsPage() {
   const [deleting, setDeleting] = useState<string | null>(null);
   const deletingRaw = deleting ? (raw ?? []).find((r) => r.id === deleting) : undefined;
   const [showPacks, setShowPacks] = useState(false);
+  // Comment holds and karma checks due (server/commentHolds.ts), by account.
+  const { report: holdsReport } = useHoldsReport();
+  const holdsOf = new Map((holdsReport?.accounts ?? []).map((h) => [h.accountId, h.holds]));
 
 
   return (
@@ -309,6 +313,21 @@ export default function AccountsPage() {
                       {gate.remainingToday}/{a.dailyCap} left today
                     </span>
                     <span className="badge badge-no-dot">{a.minIntervalMinutes}m gap</span>
+                    {(() => {
+                      const holds = holdsOf.get(a.accountId) ?? [];
+                      if (!holds.length) return null;
+                      const due = holds.filter((h) => h.due).length;
+                      return (
+                        <Link
+                          href={autopilotTabHref(a.accountId)}
+                          className={`badge ${due ? 'badge-warning' : 'badge-no-dot'}`}
+                          style={{ textDecoration: 'none' }}
+                          title={holds.map((h) => `r/${h.subreddit}`).join(', ')}
+                        >
+                          {due ? `karma check due (${due})` : `comments on hold: ${holds.length}`}
+                        </Link>
+                      );
+                    })()}
                     {a.platform === 'reddit' ? (
                       <span className="badge badge-no-dot">
                         {a.capturedKarma !== null ? `${a.capturedKarma.toLocaleString()} karma` : `${a.karma} karma*`}

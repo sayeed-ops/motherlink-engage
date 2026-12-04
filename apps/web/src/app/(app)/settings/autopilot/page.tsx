@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import PageHeader from '@/components/PageHeader';
+import { CommunityRulesList } from '@/components/CommentHolds';
 import { apiGet, apiPost, ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/context/AuthContext';
 import { COMMENT_MIN_DAY, DEFAULT_AUTOPILOT, type AutopilotSettings, type AutopilotStage } from '@/modules/reddit/autopilot';
@@ -168,6 +169,26 @@ export default function AutopilotSettingsPage() {
             project reply is queued for an account, its autopilot comments still waiting that day are cancelled —
             project work comes first and is never held up. Comments you run and approve yourself are unaffected.
           </p>
+          <div className="stack" style={{ gap: 8, borderTop: '1px solid var(--border, #e5e7eb)', paddingTop: 10 }}>
+            <strong className="small">Comment holds</strong>
+            <p className="text-dim small" style={{ margin: 0 }}>
+              When a comment is marked &ldquo;Removed by mods&rdquo; in Activity, that subreddit is put on hold for comments
+              (all comment paths, including project replies). After this many comments posted in other subreddits, the
+              account asks someone to type in its comment karma.
+            </p>
+            <label className="field" style={{ maxWidth: 260 }}>
+              <span>Ask for a karma check after (comments elsewhere)</span>
+              <input
+                type="number"
+                min={1}
+                max={20}
+                value={form.karmaCheckEvery}
+                disabled={!isAdmin}
+                onChange={(e) => setForm({ ...form, karmaCheckEvery: n(e.target.value) })}
+              />
+            </label>
+            <CommunityRulesList canEdit={isAdmin} />
+          </div>
         </section>
 
         <section className="card">

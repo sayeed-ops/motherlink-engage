@@ -25,6 +25,7 @@ import { screenBeforeGeneration, screenCandidates } from '@/modules/forum/reply/
 import { buildPickPrompt, parsePick, type PickOption } from '@/modules/forum/reply/autopilotPick';
 import type { ThreadSnapshot } from '@/modules/forum/reader/types';
 import { notForComments } from '@/modules/reddit/communityFinder';
+import { heldSubreddits } from './commentHolds';
 
 // The autopilot's comment: find five threads, write for each, post the best one.
 //
@@ -99,8 +100,10 @@ export async function runAutopilotComment(
   if (accountPlatform(account) !== 'reddit') throw new Error('Comment karma is a Reddit routine.');
   const settings = accountCommentSettings(account.commentKarma);
   const rejected = notForComments(account.communityChecks);
-  const pairs = commentPairs(normalizeCommunityList(account.warmupCommunities).filter((c) => !rejected.has(c.name)), normalizeKeywordList(account.warmupKeywords), joinedCommunities(account));
-  if (!pairs.length) return { status: 'nothing', detail: 'No joined community is tagged Comment.', stats: stats() };
+  // On hold after a removal by the moderators (server/commentHolds.ts).
+  const held = await heldSubreddits(account);
+  const pairs = commentPairs(normalizeCommunityList(account.warmupCommunities).filter((c) => !rejected.has(c.name) && !held.has(c.name)), normalizeKeywordList(account.warmupKeywords), joinedCommunities(account));
+  if (!pairs.length) return { status: 'nothing', detail: held.size ? `No joined Comment community is free: on hold in ${[...held].map((n) => `r/${n}`).join(', ')}.` : 'No joined community is tagged Comment.', stats: stats() };
 
   const history = await recentHistory(accountId);
   const records = await allRecords(accountId);

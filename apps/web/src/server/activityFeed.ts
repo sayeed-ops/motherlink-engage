@@ -51,6 +51,8 @@ export interface ActivityRow {
   threadTitle: string;
   /** The comment or reply text, when there is one. */
   text: string;
+  /** Marked "Removed by mods" in Activity (server/commentHolds.ts). */
+  modRemoved?: { reason: string; atMs: number } | null;
 }
 
 const DAY_MS = 86_400_000;
@@ -102,7 +104,7 @@ const FINISHED = new Set(['posted', 'completed', 'failed', 'cancelled']);
 /** The job fields the list needs: everything except the plans and traces. */
 const LIST_FIELDS = [
   'kind', 'warmupKind', 'platform', 'status', 'notBeforeMs', 'createdAt', 'updatedAt', 'accountId', 'projectId',
-  'autopilot', 'subreddit', 'error', 'claimedAt', 'completedAt', 'permalink', 'threadUrl', 'postTitle', 'body', SUMMARY_FIELD,
+  'autopilot', 'subreddit', 'error', 'claimedAt', 'completedAt', 'permalink', 'threadUrl', 'postTitle', 'body', 'modRemoved', SUMMARY_FIELD,
 ];
 
 interface JobSummary {
@@ -253,6 +255,7 @@ export async function listActivity(caller: Caller, query: ActivityQuery): Promis
       threadUrl: String(j.threadUrl ?? ''),
       threadTitle: String(j.postTitle ?? ''),
       text: type === 'browse' || type === 'follow' ? '' : String(j.body ?? ''),
+      modRemoved: j.modRemoved && typeof j.modRemoved === 'object' ? { reason: String((j.modRemoved as { reason?: unknown }).reason ?? ''), atMs: Number((j.modRemoved as { atMs?: unknown }).atMs) || 0 } : null,
     });
   }
 

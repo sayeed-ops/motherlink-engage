@@ -8,6 +8,7 @@ import { useProjects } from '@/lib/useProjects';
 import ArrayInput from '@/components/reddit/ArrayInput';
 import { readCommunityCheck, type CommunityCheck } from '@/modules/reddit/communityFinder';
 import WarmupLoopView from './WarmupLoopView';
+import { RuleBadge, useHoldsReport } from './CommentHolds';
 import {
   composeWarmupSession,
   joinChanceForSession,
@@ -73,6 +74,9 @@ export default function WarmupCommunitiesPanel({
   day: number;
   canManage: boolean;
 }) {
+  // Rules recorded after a removal by the moderators (server/commentHolds.ts).
+  const { report: holds } = useHoldsReport(accountId);
+  const heldHere = new Map((holds?.accounts.find((a) => a.accountId === accountId)?.holds ?? []).map((h) => [h.subreddit, h]));
   const { projects } = useProjects();
   const [rows, setRows] = useState<WarmupCommunity[]>(initial);
   const [pool, setPool] = useState<string[]>(initialKeywords);
@@ -443,6 +447,12 @@ export default function WarmupCommunitiesPanel({
                   <span className="small" style={{ fontWeight: 500, minWidth: 160 }}>
                     r/{row.name}
                     <CheckBadge check={readCommunityCheck(checks[row.name])} />
+                    <RuleBadge rule={holds?.rules[row.name]} />
+                    {heldHere.has(row.name) && (
+                      <span className="badge badge-warning" style={{ marginLeft: 6 }} title="No comments here until the hold lifts — see the Autopilot tab">
+                        comments on hold
+                      </span>
+                    )}
                     {followedSet.has(row.name) ? (
                       <>
                         <span

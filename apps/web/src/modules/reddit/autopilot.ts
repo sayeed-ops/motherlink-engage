@@ -60,6 +60,9 @@ export interface AutopilotSettings {
    *  often — that is natural — but a run of short ones reads as an account that
    *  only ever opens Home, scrolls once and leaves. */
   shortStreakMax: number;
+  /** A comment hold (modules/reddit/commentHolds.ts) asks for a karma check
+   *  after this many comments posted in other subreddits. */
+  karmaCheckEvery: number;
 }
 
 export const DEFAULT_AUTOPILOT: AutopilotSettings = {
@@ -76,6 +79,7 @@ export const DEFAULT_AUTOPILOT: AutopilotSettings = {
   defaultTimezone: 'America/New_York',
   shortSessionMinutes: 3,
   shortStreakMax: 2,
+  karmaCheckEvery: 3,
 };
 
 /** No autopilot comment before this calendar day of warm-up — a new account
@@ -154,6 +158,7 @@ export function normalizeAutopilot(raw: unknown): AutopilotSettings {
     defaultTimezone: isTimezone(o.defaultTimezone) ? o.defaultTimezone : D.defaultTimezone,
     shortSessionMinutes: num(o.shortSessionMinutes, 1, 10, D.shortSessionMinutes),
     shortStreakMax: Math.round(num(o.shortStreakMax, 0, 10, D.shortStreakMax)),
+    karmaCheckEvery: Math.round(num(o.karmaCheckEvery, 1, 20, D.karmaCheckEvery)),
   };
 }
 

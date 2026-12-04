@@ -22,6 +22,7 @@ import {
 } from '@/modules/reddit/autopilot';
 import { countWarmupDays, warmupReadiness } from '@/modules/reddit/warmupReadiness';
 import { notForComments } from '@/modules/reddit/communityFinder';
+import { heldSubreddits } from './commentHolds';
 
 // The warm-up autopilot, server side: its settings, the per-account switch, and
 // the planning run ("tick").
@@ -174,7 +175,7 @@ export async function planAccount(
     nowMs,
     warmupDay: warmupDayFor(startedAtMs, nowMs),
     canFollow: joinTargetsOf(account).length > 0,
-    canComment: !commentsOffFor(account) && canCommentOn(account),
+    canComment: !commentsOffFor(account) && canCommentOn(account, await heldSubreddits(account)),
     random: Math.random,
   });
 
@@ -229,10 +230,10 @@ export async function planAccount(
   };
 }
 
-/** Has the account joined a community tagged Comment? The scan only looks there. */
-function canCommentOn(account: Record<string, unknown>): boolean {
+/** Has the account joined a community tagged Comment, not on hold? The scan only looks there. */
+function canCommentOn(account: Record<string, unknown>, held: Set<string>): boolean {
   const notForComment = notForComments(account.communityChecks);
-  return commentPairs(normalizeCommunityList(account.warmupCommunities).filter((c) => !notForComment.has(c.name)), normalizeKeywordList(account.warmupKeywords), joinedCommunities(account)).length > 0;
+  return commentPairs(normalizeCommunityList(account.warmupCommunities).filter((c) => !notForComment.has(c.name) && !held.has(c.name)), normalizeKeywordList(account.warmupKeywords), joinedCommunities(account)).length > 0;
 }
 
 // ---- Running the day's comment slots ----

@@ -1,6 +1,14 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-03 · **in production** — everything below is on `main` as of 2026-12-02_
+_Last updated 2026-12-04 · everything below is **in production** except **Comment holds**, which is on this branch only_
+
+## Comment holds after a removal by mods (new, branch only)
+- **Activity → a posted comment → Details → Removed by mods…**: choose why (not enough comment karma, account too new, or other) and the number the subreddit asked for. The account stops commenting there; it still browses and upvotes it.
+- **"Apply this rule to all our accounts"** (on by default) saves the rule for the subreddit, so every other account is held there too until its karma is known to be enough — before it ever gets removed. The rule shows as a 🔒 badge on the community in each account's list.
+- **After 3 comments posted in other subreddits** the hold asks for a check: a "karma check due" badge on the account card and a line at the top of Activity, both linking to the account's Autopilot tab.
+- **The Autopilot tab → Comment holds**: type in the account's comment karma, read off its profile in AdsPower. Enough → the hold lifts; still short → it waits for another 3 comments. One number covers every subreddit's rule. "Other" holds get **Allow again** / **Not yet**.
+- Covers every comment path: autopilot comments, "Look for a comment", and project replies (queuing one from a held account is refused with the reason).
+- **Engage never reads the profile for this** — the karma is only what someone typed in. The 3 and the list of rules (with Remove) are on Settings → Autopilot.
 
 ## Comments on or off for one account (new)
 - **Warm-up → Autopilot tab → Comments on/off**: stop autopilot comments for one account while its browsing and joining carry on. Turning it off cancels that account's comments still planned for today, and "Run a comment now" is hidden while it is off.

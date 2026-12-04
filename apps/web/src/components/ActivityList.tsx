@@ -5,6 +5,8 @@ import { apiGet, ApiError } from '@/lib/api';
 import ApproachPlanView from '@/components/ApproachPlanView';
 import WarmupLoopView from '@/components/WarmupLoopView';
 import PostReader from '@/components/PostReader';
+import { HoldsDueNotice, RemovedByModsForm } from '@/components/CommentHolds';
+import { HOLD_REASON_LABEL, type HoldReason } from '@/modules/reddit/commentHolds';
 import type { AccountPostContext } from '@/server/accountPosts';
 import type { ActivityRow, ActivityType, ActivityStatus } from '@/server/activityFeed';
 import type { WarmupLoopPlan, WarmupTrace } from '@/modules/reddit/warmupWalk';
@@ -64,7 +66,12 @@ const dur = (a: number, b: number) => {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 };
 
-function Detail({ row }: { row: ActivityRow }) {
+/** A posted comment that can be marked "Removed by mods" (server/commentHolds.ts). */
+const canMarkRemoved = (r: ActivityRow) =>
+  r.key.startsWith('job:') && r.status === 'done' && (r.type === 'warmup-comment' || r.type === 'project-comment') && !!r.subreddit;
+
+function Detail({ row, onRemoved }: { row: ActivityRow; onRemoved: (reason: HoldReason) => void }) {
+  const [marking, setMarking] = useState(false);
   const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState<string | null>(null);
   // A posted project reply: the original post and the analysis behind it.
@@ -107,6 +114,31 @@ function Detail({ row }: { row: ActivityRow }) {
         )
       )}
       {row.reason && <p className={`small ${row.status === 'failed' ? 'text-error' : 'text-dim'}`} style={{ margin: 0 }}>{row.reason}</p>}
+      {row.modRemoved ? (
+        <p className="small text-warning" style={{ margin: 0 }}>
+          Removed by mods — {HOLD_REASON_LABEL[row.modRemoved.reason as HoldReason] ?? row.modRemoved.reason}. Comments there are on hold; see the account&apos;s Autopilot tab.
+        </p>
+      ) : (
+        canMarkRemoved(row) &&
+        (marking ? (
+          <RemovedByModsForm
+            jobId={row.key.slice(4)}
+            subreddit={row.subreddit}
+            accountLabel={row.accountLabel}
+            onCancel={() => setMarking(false)}
+            onSaved={(reason) => {
+              setMarking(false);
+              onRemoved(reason);
+            }}
+          />
+        ) : (
+          <div>
+            <button className="btn btn-ghost btn-sm" onClick={() => setMarking(true)} title="The subreddit's moderators (or AutoModerator) removed this comment">
+              Removed by mods…
+            </button>
+          </div>
+        ))
+      )}
       {error && <p className="text-error small">{error}</p>}
       {!detail && !error && <p className="text-dim small">Loading the steps…</p>}
       {detail?.kind === 'warmup' && (
@@ -251,6 +283,17 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
   // never found only by opening the right account's Autopilot tab.
   const recentFailures = useMemo(() => (now ? rows.filter((r) => r.status === 'failed' && r.atMs >= now - 86_400_000) : []), [rows, now]);
 
+  // Marked "Removed by mods": shown at once, and the cached list dropped so a
+  // reload does not bring back the unmarked row.
+  const markRemoved = (key: string, reason: HoldReason) => {
+    setFeed((f) => (f ? { ...f, rows: f.rows.map((r) => (r.key === key ? { ...r, modRemoved: { reason, atMs: Date.now() } } : r)) } : f));
+    try {
+      sessionStorage.removeItem(`activity:${base}`);
+    } catch {
+      /* no cache */
+    }
+  };
+
   const toggleType = (t: ActivityType) => setTypes(types.includes(t) ? types.filter((x) => x !== t) : [...types, t]);
 
   return (
@@ -322,6 +365,7 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
       {!feed && !error && <p className="text-dim small">Loading activity…</p>}
       {feed && refreshing && <p className="text-faint small">Updating…</p>}
 
+      <HoldsDueNotice accountId={accountId} />
       {feed && (
         <>
           {recentFailures.length > 0 && status !== 'failed' && (
@@ -367,7 +411,14 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
               </thead>
               <tbody>
                 {shown.map((r) => (
-                  <ActivityTableRow key={r.key} row={r} showAccount={!accountId} open={open === r.key} onToggle={() => setOpen(open === r.key ? null : r.key)} />
+                  <ActivityTableRow
+                    key={r.key}
+                    row={r}
+                    showAccount={!accountId}
+                    open={open === r.key}
+                    onToggle={() => setOpen(open === r.key ? null : r.key)}
+                    onRemoved={(reason) => markRemoved(r.key, reason)}
+                  />
                 ))}
               </tbody>
             </table>
@@ -384,7 +435,19 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
   );
 }
 
-function ActivityTableRow({ row: r, showAccount, open, onToggle }: { row: ActivityRow; showAccount: boolean; open: boolean; onToggle: () => void }) {
+function ActivityTableRow({
+  row: r,
+  showAccount,
+  open,
+  onToggle,
+  onRemoved,
+}: {
+  row: ActivityRow;
+  showAccount: boolean;
+  open: boolean;
+  onToggle: () => void;
+  onRemoved: (reason: HoldReason) => void;
+}) {
   const commentLink = r.permalink && r.permalink !== r.threadUrl ? r.permalink : '';
   return (
     <>
@@ -401,6 +464,11 @@ function ActivityTableRow({ row: r, showAccount, open, onToggle }: { row: Activi
         <td>{r.subreddit ? `r/${r.subreddit}` : '—'}</td>
         <td>
           <span className={`badge badge-no-dot ${STATUS_BADGE[r.status]}`}>{STATUS_LABEL[r.status]}</span>
+          {r.modRemoved && (
+            <span className="badge badge-no-dot badge-warning" style={{ marginLeft: 4 }}>
+              removed by mods
+            </span>
+          )}
         </td>
         <td>
           {r.steps ? `${r.steps.ran}/${r.steps.planned}${r.steps.failed ? ` · ${r.steps.failed} failed` : ''}` : '—'}
@@ -428,7 +496,7 @@ function ActivityTableRow({ row: r, showAccount, open, onToggle }: { row: Activi
       {open && (
         <tr>
           <td colSpan={showAccount ? 8 : 7}>
-            <Detail row={r} />
+            <Detail row={r} onRemoved={onRemoved} />
           </td>
         </tr>
       )}

@@ -52,6 +52,15 @@ export default function AccountWarmupPage({ params }: { params: Promise<{ accoun
     !!profile?.globalPermissions?.includes('accounts.manage');
 
   const [tab, setTab] = useState<Tab>('loop');
+  // ?tab=autopilot (the karma-check reminders link here). Read after the first
+  // render, from a timer, like the rest of the app's effects.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const want = new URLSearchParams(window.location.search).get('tab');
+      if (TABS.some((x) => x.id === want)) setTab(want as Tab);
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
   const [nowMs] = useState(() => Date.now());
   const [account, setAccount] = useState<Record<string, unknown> | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -188,7 +197,7 @@ export default function AccountWarmupPage({ params }: { params: Promise<{ accoun
             />
           )}
 
-          {tab === 'autopilot' && <AutopilotPanel key={accountId} accountId={accountId} canManage={canManage} />}
+          {tab === 'autopilot' && <AutopilotPanel key={accountId} accountId={accountId} canManage={canManage} label={label} />}
         </>
       )}
     </>

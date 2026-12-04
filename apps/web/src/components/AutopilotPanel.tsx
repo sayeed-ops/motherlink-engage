@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { apiGet, apiPost, ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/context/AuthContext';
 import { instantOf, localDate } from '@/modules/reddit/autopilot';
+import { CommentHoldsCard } from '@/components/CommentHolds';
 
 // The account's warm-up autopilot: on/off, its stage, its time zone, and today's
 // planned sessions with how each is going. The numbers behind the plan (stages,
@@ -61,7 +62,7 @@ const STATUS_LABEL: Record<string, string> = {
   cancelled: 'cancelled',
 };
 
-export default function AutopilotPanel({ accountId, canManage }: { accountId: string; canManage: boolean }) {
+export default function AutopilotPanel({ accountId, canManage, label = 'This account' }: { accountId: string; canManage: boolean; label?: string }) {
   const { profile } = useAuth();
   const isAdmin = profile?.role === 'owner' || profile?.role === 'admin';
   const [view, setView] = useState<View | null>(null);
@@ -247,6 +248,8 @@ export default function AutopilotPanel({ accountId, canManage }: { accountId: st
           </div>
         )}
       </section>
+
+      <CommentHoldsCard accountId={accountId} label={label} canManage={canManage} />
 
       <section className="card">
         <div className="card-head">

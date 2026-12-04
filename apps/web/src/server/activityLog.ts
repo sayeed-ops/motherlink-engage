@@ -45,6 +45,12 @@ export type LogAction =
   | 'warmup.autopilot_comment_now'
   | 'warmup.autopilot_comments_on'
   | 'warmup.autopilot_comments_off'
+  // Comment holds (server/commentHolds.ts): a removal by mods, the karma typed
+  // in, an "other" hold decided, a rule for every account taken away.
+  | 'comment.removed_by_mods'
+  | 'account.karma_entered'
+  | 'comment.hold_decided'
+  | 'comment.rule_deleted'
   | 'warmup.autopilot_off'
   // A harvest spends no model credit, but it is one of the few actions that
   // reaches out from our servers to somebody else's under a browser identity.
