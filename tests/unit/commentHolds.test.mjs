@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  heldCommunities, holdNeed, mergeRule, normalizeHolds, normalizeRules, postedElsewhere, readManualKarma, ruleLabel,
+  heldCommunities, holdNeed, mergeRule, normalizeClears, normalizeHolds, normalizeRules, postedElsewhere, readManualKarma, ruleLabel,
 } from '../../apps/web/src/modules/reddit/commentHolds.ts';
 
 const DAY = 86_400_000;
@@ -83,4 +83,18 @@ test('untrusted input is cleaned', () => {
   assert.deepEqual(Object.keys(normalizeHolds({ slots: { reason: 'nope' }, Poker: { reason: 'other', sinceMs: 1 } })), ['poker']);
   assert.equal(readManualKarma({ comment: 'x', atMs: 1 }), null);
   assert.deepEqual(readManualKarma({ comment: 3, atMs: 5 }), { comment: 3, atMs: 5 });
+});
+
+test('an account unticked at the removal (cleared) is not held by the rule, until the rule gets stricter', () => {
+  const clears = { onlinegambling: { minCommentKarma: 1, minAgeDays: 0, atMs: NOW - DAY } };
+  assert.equal(held({ rules: { onlinegambling: rule(1) }, clears }).length, 0);
+  assert.equal(held({ rules: { onlinegambling: rule(3) }, clears }).length, 1);
+  // A clear for one subreddit says nothing about another.
+  assert.equal(held({ rules: { slots: rule(1) }, clears }).length, 1);
+});
+
+test("a clear never lifts the account's own removal", () => {
+  const clears = { onlinegambling: { minCommentKarma: 1, minAgeDays: 0, atMs: NOW } };
+  const holds = { onlinegambling: { reason: 'karma', minCommentKarma: 1, minAgeDays: 0, sinceMs: NOW - DAY } };
+  assert.equal(held({ rules: { onlinegambling: rule(1) }, holds, clears }).length, 1);
 });

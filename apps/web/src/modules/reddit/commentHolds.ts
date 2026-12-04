@@ -37,6 +37,16 @@ export interface AccountHold {
   sinceMs: number;
 }
 
+/** A person confirmed this account already meets the subreddit's rule (unticked
+ *  when the removal was recorded, or "Has enough" on its Autopilot tab) without
+ *  typing a number. Valid up to the rule it was given for: a stricter rule later
+ *  holds the account again. */
+export interface CommentClear {
+  minCommentKarma: number;
+  minAgeDays: number;
+  atMs: number;
+}
+
 export interface ManualKarma {
   comment: number;
   atMs: number;
@@ -88,6 +98,18 @@ export function normalizeHolds(raw: unknown): Record<string, AccountHold> {
   return out;
 }
 
+export function normalizeClears(raw: unknown): Record<string, CommentClear> {
+  const out: Record<string, CommentClear> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const name = normalizeSubredditName(key);
+    const v = (value ?? {}) as Record<string, unknown>;
+    if (!name || !v || typeof v !== 'object') continue;
+    out[name] = { minCommentKarma: int(v.minCommentKarma, MAX_RULE_KARMA), minAgeDays: int(v.minAgeDays, MAX_RULE_AGE_DAYS), atMs: int(v.atMs, Number.MAX_SAFE_INTEGER) };
+  }
+  return out;
+}
+
 export function readManualKarma(raw: unknown): ManualKarma | null {
   const v = raw as Record<string, unknown> | null;
   if (!v || typeof v !== 'object') return null;
@@ -124,11 +146,14 @@ export interface HeldCommunity {
 export function heldCommunities(input: {
   rules: Record<string, CommunityRule>;
   holds: Record<string, AccountHold>;
+  /** Confirmed as meeting a rule without a number (CommentClear). */
+  clears?: Record<string, CommentClear>;
   karma: ManualKarma | null;
   accountCreatedMs: number;
   nowMs: number;
 }): HeldCommunity[] {
   const { rules, holds, karma, accountCreatedMs, nowMs } = input;
+  const clears = input.clears ?? {};
   const out: HeldCommunity[] = [];
   const names = [...new Set([...Object.keys(rules), ...Object.keys(holds)])].sort();
   const ageDays = accountCreatedMs > 0 ? (nowMs - accountCreatedMs) / DAY_MS : -1;
@@ -137,11 +162,17 @@ export function heldCommunities(input: {
     const hold = holds[subreddit];
     const ruleKarma = rule?.minCommentKarma ?? 0;
     const holdKarma = hold && hold.reason === 'karma' ? Math.max(1, hold.minCommentKarma) : 0;
-    const ruleKarmaMet = ruleKarma === 0 || (!!karma && karma.comment >= ruleKarma);
+    const clear = clears[subreddit];
+    const ruleKarmaMet = ruleKarma === 0 || (!!karma && karma.comment >= ruleKarma) || (!!clear && clear.minCommentKarma >= ruleKarma);
     const holdKarmaMet = holdKarma === 0 || (!!karma && karma.comment >= holdKarma && karma.atMs > hold!.sinceMs);
     const karmaMet = ruleKarmaMet && holdKarmaMet;
-    const minAge = Math.max(rule?.minAgeDays ?? 0, hold && hold.reason === 'age' ? hold.minAgeDays : 0);
-    const ageMet = minAge === 0 || ageDays >= minAge;
+    // A rule's age is also met by a clear; the account's own removal only by age.
+    const ruleAge = rule?.minAgeDays ?? 0;
+    const holdAge = hold && hold.reason === 'age' ? hold.minAgeDays : 0;
+    const ruleAgeMet = ruleAge === 0 || ageDays >= ruleAge || (!!clear && clear.minAgeDays >= ruleAge);
+    const holdAgeMet = holdAge === 0 || ageDays >= holdAge;
+    const ageMet = ruleAgeMet && holdAgeMet;
+    const minAge = Math.max(ruleAgeMet ? 0 : ruleAge, holdAgeMet ? 0 : holdAge);
     const other = hold?.reason === 'other';
     if (karmaMet && ageMet && !other) continue;
     // Counting restarts at the removal, the rule, or the last karma entered

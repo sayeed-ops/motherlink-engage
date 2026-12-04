@@ -4,7 +4,8 @@ _Last updated 2026-12-04 · everything below is **in production** except **Comme
 
 ## Comment holds after a removal by mods (new, branch only)
 - **Activity → a posted comment → Details → Removed by mods…**: choose why (not enough comment karma, account too new, or other) and the number the subreddit asked for. The account stops commenting there; it still browses and upvotes it.
-- **"Apply this rule to all our accounts"** (on by default) saves the rule for the subreddit, so every other account is held there too until its karma is known to be enough — before it ever gets removed. The rule shows as a 🔒 badge on the community in each account's list.
+- **Choose which other accounts stop too**: the form lists every account (those commenting there first). Ticked ones are held; unticked ones are marked as already having enough and keep commenting. The rule also holds accounts added later until their karma is entered, and shows as a 🔒 badge on the community in each account's list.
+- **Has enough** on an account's hold lifts it without typing a number.
 - **After 3 comments posted in other subreddits** the hold asks for a check: a "karma check due" badge on the account card and a line at the top of Activity, both linking to the account's Autopilot tab.
 - **The Autopilot tab → Comment holds**: type in the account's comment karma, read off its profile in AdsPower. Enough → the hold lifts; still short → it waits for another 3 comments. One number covers every subreddit's rule. "Other" holds get **Allow again** / **Not yet**.
 - Covers every comment path: autopilot comments, "Look for a comment", and project replies (queuing one from a held account is refused with the reason).

@@ -44,14 +44,24 @@ export function dueChecks(report: HoldsReport | null): { account: AccountHolds; 
 
 // ---- Activity: "Removed by mods" on a posted comment ----
 
+interface Candidate {
+  accountId: string;
+  label: string;
+  karma: { comment: number; atMs: number } | null;
+  commentsThere: boolean;
+  onList: boolean;
+}
+
 export function RemovedByModsForm({
   jobId,
+  accountId,
   subreddit,
   accountLabel,
   onSaved,
   onCancel,
 }: {
   jobId: string;
+  accountId: string;
   subreddit: string;
   accountLabel: string;
   onSaved: (reason: HoldReason) => void;
@@ -60,9 +70,32 @@ export function RemovedByModsForm({
   const [reason, setReason] = useState<HoldReason>('karma');
   const [karma, setKarma] = useState('1');
   const [age, setAge] = useState('30');
-  const [all, setAll] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The other accounts: ticked = hold too; unticked = already meets the rule.
+  const [others, setOthers] = useState<Candidate[] | null>(null);
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    let live = true;
+    apiGet<{ candidates: Candidate[] }>(`/api/comment-holds?candidates=${encodeURIComponent(subreddit)}&exclude=${encodeURIComponent(accountId)}`)
+      .then(({ candidates }) => {
+        if (!live) return;
+        setOthers(candidates);
+        // Ticked unless karma typed in already meets the usual 1.
+        setTicked(new Set(candidates.filter((c) => !(c.karma && c.karma.comment >= 1)).map((c) => c.accountId)));
+      })
+      .catch(() => live && setOthers([]));
+    return () => {
+      live = false;
+    };
+  }, [subreddit, accountId]);
+  const toggle = (id: string) =>
+    setTicked((t) => {
+      const next = new Set(t);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   async function save() {
     setBusy(true);
@@ -74,7 +107,8 @@ export function RemovedByModsForm({
         reason,
         minCommentKarma: Number(karma),
         minAgeDays: Number(age),
-        allAccounts: all && reason !== 'other',
+        holdAccountIds: (others ?? []).filter((c) => ticked.has(c.accountId)).map((c) => c.accountId),
+        clearAccountIds: (others ?? []).filter((c) => !ticked.has(c.accountId)).map((c) => c.accountId),
       });
       onSaved(reason);
     } catch (e) {
@@ -105,23 +139,53 @@ export function RemovedByModsForm({
         <input type="radio" checked={reason === 'other'} onChange={() => setReason('other')} />
         {HOLD_REASON_LABEL.other}
       </label>
-      {reason !== 'other' ? (
-        <label className="row" style={{ gap: 6 }}>
-          <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
-          Apply this rule to all our accounts, not just {accountLabel}
-        </label>
-      ) : (
-        <p className="text-dim" style={{ margin: 0 }}>
-          Only {accountLabel} is held. After a few comments elsewhere you are asked whether to allow r/{subreddit} again.
-        </p>
-      )}
+      <div className="stack" style={{ gap: 4 }}>
+        <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <strong>Which other accounts should stop commenting in r/{subreddit} too?</strong>
+          {others && others.length > 0 && (
+            <>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTicked(new Set(others.map((c) => c.accountId)))}>
+                All
+              </button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTicked(new Set())}>
+                None
+              </button>
+            </>
+          )}
+        </div>
+        <span className="text-dim">
+          {accountLabel} is always held.{' '}
+          {reason === 'other'
+            ? 'Unticked accounts carry on as before.'
+            : `Unticked accounts are marked as already having enough, and keep commenting there. Accounts added later are held by the rule until their karma is entered.`}
+        </span>
+        {!others ? (
+          <span className="text-faint">Loading the accounts…</span>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 4 }}>
+            {others.map((c) => (
+              <label key={c.accountId} className="row" style={{ gap: 6, cursor: 'pointer' }}>
+                <input type="checkbox" checked={ticked.has(c.accountId)} onChange={() => toggle(c.accountId)} />
+                <span>
+                  {c.label}
+                  <span className="text-faint">
+                    {' · '}
+                    {c.commentsThere ? 'comments there' : c.onList ? 'browses there' : 'not on its list'}
+                    {c.karma ? ` · karma ${c.karma.comment} (${shortDate(c.karma.atMs)})` : ''}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+      </div>
       <p className="text-faint" style={{ margin: 0 }}>
         The account keeps browsing and upvoting r/{subreddit}; only comments there stop, from the autopilot, “Look for a
         comment” and project replies.
       </p>
       {error && <p className="text-error">{error}</p>}
       <div className="row" style={{ gap: 8 }}>
-        <button className="btn btn-primary btn-sm" disabled={busy} onClick={save}>
+        <button className="btn btn-primary btn-sm" disabled={busy || !others} onClick={save}>
           {busy ? 'Saving…' : 'Save'}
         </button>
         <button className="btn btn-ghost btn-sm" disabled={busy} onClick={onCancel}>
@@ -203,12 +267,12 @@ export function CommentHoldsCard({ accountId, label, canManage }: { accountId: s
   const holds = mine?.holds ?? [];
   const karma = mine?.karma ?? null;
 
-  async function decide(subreddit: string, action: 'allow' | 'wait') {
+  async function decide(subreddit: string, action: 'allow' | 'wait' | 'clear') {
     setBusy(true);
     setError(null);
     try {
       await apiPost('/api/comment-holds', { action, accountId, subreddit });
-      setNote(action === 'allow' ? `Comments allowed again in r/${subreddit}.` : `r/${subreddit} stays on hold — asking again after ${report!.every} more comments elsewhere.`);
+      setNote(action !== 'wait' ? `Comments allowed again in r/${subreddit}.` : `r/${subreddit} stays on hold — asking again after ${report!.every} more comments elsewhere.`);
       await reload();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not save.');
@@ -273,6 +337,16 @@ export function CommentHoldsCard({ accountId, label, canManage }: { accountId: s
                   {canManage && h.minCommentKarma > 0 && !checking && (
                     <button className="btn btn-ghost btn-sm" onClick={() => setChecking(true)}>
                       Check now
+                    </button>
+                  )}
+                  {canManage && !h.other && (h.minCommentKarma > 0 || h.minAgeDays > 0) && (
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      disabled={busy}
+                      onClick={() => decide(h.subreddit, 'clear')}
+                      title="You know it already meets this without typing a number"
+                    >
+                      Has enough
                     </button>
                   )}
                 </td>

@@ -7,6 +7,7 @@ import { normalizeCommunityList, normalizeSubredditName } from '@/modules/reddit
 import {
   heldCommunities,
   mergeRule,
+  normalizeClears,
   normalizeHolds,
   normalizeRules,
   postedElsewhere,
@@ -20,8 +21,11 @@ import {
 // Comment holds, stored and read (the rules themselves: modules/reddit/commentHolds.ts).
 //   agents/communityRules  { rules: { <subreddit>: CommunityRule } }  — for every account
 //   accounts/{id}.commentHolds.<subreddit>                            — this account's removals
+//   accounts/{id}.commentClears.<subreddit>                           — confirmed as meeting a rule
 //   accounts/{id}.manualKarma { comment, atMs }                       — typed in by a person
 // Nothing here reads Reddit.
+
+const HOLD_FIELDS = ['label', 'platform', 'status', 'createdAt', 'commentHolds', 'commentClears', 'manualKarma', 'warmupCommunities'];
 
 const rulesRef = () => adminDb().collection('agents').doc('communityRules');
 const accounts = () => adminDb().collection('accounts');
@@ -38,6 +42,7 @@ export function heldFor(account: Record<string, unknown>, rules: Record<string, 
   return heldCommunities({
     rules,
     holds: normalizeHolds(account.commentHolds),
+    clears: normalizeClears(account.commentClears),
     karma: readManualKarma(account.manualKarma),
     accountCreatedMs: toMs(account.createdAt),
     nowMs,
@@ -113,7 +118,7 @@ export async function holdsReport(every: number, accountId?: string): Promise<{ 
     getCommunityRules(),
     accountId
       ? accounts().doc(accountId).get().then((d) => (d.exists ? [d] : []))
-      : accounts().select('label', 'platform', 'status', 'createdAt', 'commentHolds', 'manualKarma', 'warmupCommunities').get().then((s) => s.docs),
+      : accounts().select(...HOLD_FIELDS).get().then((s) => s.docs),
   ]);
   const nowMs = Date.now();
   const out = await Promise.all(
@@ -139,15 +144,43 @@ export async function holdsReport(every: number, accountId?: string): Promise<{ 
 
 // ---- Changes ----
 
-/** "Removed by mods" on a posted comment in Activity. */
+/** The other accounts, for the "Removed by mods" form: which to hold too. */
+export async function removalCandidates(subreddit: string, excludeAccountId: string) {
+  const name = normalizeSubredditName(subreddit);
+  const docs = (await accounts().select(...HOLD_FIELDS).get()).docs;
+  return docs
+    .filter((d) => d.id !== excludeAccountId && accountPlatform(d.data()) === 'reddit' && d.get('status') !== 'banned')
+    .map((d) => {
+      const a = d.data() as Record<string, unknown>;
+      const row = normalizeCommunityList(a.warmupCommunities).find((c) => c.name === name);
+      return {
+        accountId: d.id,
+        label: String(a.label ?? d.id),
+        karma: readManualKarma(a.manualKarma),
+        /** On its list tagged Comment: the accounts this really matters for. */
+        commentsThere: !!row?.roles.includes('comment'),
+        onList: !!row,
+      };
+    })
+    .sort((x, y) => Number(y.commentsThere) - Number(x.commentsThere) || x.label.localeCompare(y.label));
+}
+
+/**
+ * "Removed by mods" on a posted comment in Activity. The removed account is
+ * always held. Of the others, `holdAccountIds` are held the same way and
+ * `clearAccountIds` are recorded as already meeting the rule. For karma and age
+ * the subreddit also gets a rule, which holds every account not in either list
+ * (new accounts included) until its karma is known to be enough.
+ */
 export async function recordRemoval(input: {
   jobId: string;
   reason: HoldReason;
   minCommentKarma: number;
   minAgeDays: number;
-  allAccounts: boolean;
+  holdAccountIds: string[];
+  clearAccountIds: string[];
   by: string;
-}): Promise<{ accountId: string; subreddit: string; ruleForAll: boolean }> {
+}): Promise<{ accountId: string; subreddit: string; held: number; cleared: number }> {
   const jobRef = adminDb().collection('jobs').doc(input.jobId);
   const job = await jobRef.get();
   if (!job.exists) throw new Error('No such comment.');
@@ -161,22 +194,60 @@ export async function recordRemoval(input: {
   const nowMs = Date.now();
   const minCommentKarma = input.reason === 'karma' ? Math.max(1, Math.round(input.minCommentKarma) || 0) : 0;
   const minAgeDays = input.reason === 'age' ? Math.max(1, Math.round(input.minAgeDays) || 0) : 0;
-  const ruleForAll = input.allAccounts && input.reason !== 'other';
+  const hold = { reason: input.reason, minCommentKarma, minAgeDays, sinceMs: nowMs };
+  const holdIds = [...new Set([accountId, ...input.holdAccountIds])];
+  const clearIds = input.reason === 'other' ? [] : [...new Set(input.clearAccountIds)].filter((id) => !holdIds.includes(id));
 
-  await Promise.all([
-    jobRef.update({ modRemoved: { reason: input.reason, minCommentKarma, minAgeDays, atMs: nowMs, by: input.by } }),
-    accounts()
-      .doc(accountId)
-      .update({ [`commentHolds.${subreddit}`]: { reason: input.reason, minCommentKarma, minAgeDays, sinceMs: nowMs }, updatedAt: FieldValue.serverTimestamp() }),
-    ruleForAll
-      ? adminDb().runTransaction(async (tx) => {
-          const snap = await tx.get(rulesRef());
-          const rules = normalizeRules(snap.get('rules'));
-          tx.set(rulesRef(), { rules: { ...rules, [subreddit]: mergeRule(rules[subreddit], { minCommentKarma, minAgeDays }, input.by, nowMs) } }, { merge: false });
-        })
-      : Promise.resolve(),
-  ]);
-  return { accountId, subreddit, ruleForAll };
+  // The rule (karma, age) — only ever stricter. Clears are given at its level.
+  let rule: CommunityRule | null = null;
+  if (input.reason !== 'other') {
+    rule = await adminDb().runTransaction(async (tx) => {
+      const snap = await tx.get(rulesRef());
+      const rules = normalizeRules(snap.get('rules'));
+      const next = mergeRule(rules[subreddit], { minCommentKarma, minAgeDays }, input.by, nowMs);
+      tx.set(rulesRef(), { rules: { ...rules, [subreddit]: next } }, { merge: false });
+      return next;
+    });
+  }
+
+  const known = new Set((await adminDb().getAll(...[...holdIds, ...clearIds].map((id) => accounts().doc(id)))).filter((d) => d.exists).map((d) => d.id));
+  const batch = adminDb().batch();
+  batch.update(jobRef, { modRemoved: { reason: input.reason, minCommentKarma, minAgeDays, atMs: nowMs, by: input.by } });
+  for (const id of holdIds.filter((x) => known.has(x))) {
+    batch.update(accounts().doc(id), { [`commentHolds.${subreddit}`]: hold, [`commentClears.${subreddit}`]: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp() });
+  }
+  for (const id of clearIds.filter((x) => known.has(x))) {
+    batch.update(accounts().doc(id), {
+      [`commentClears.${subreddit}`]: { minCommentKarma: rule!.minCommentKarma, minAgeDays: rule!.minAgeDays, atMs: nowMs, by: input.by },
+      [`commentHolds.${subreddit}`]: FieldValue.delete(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+  }
+  await batch.commit();
+  return { accountId, subreddit, held: holdIds.filter((x) => known.has(x)).length, cleared: clearIds.filter((x) => known.has(x)).length };
+}
+
+/** "Has enough" on the Autopilot tab: a person confirms the account meets the
+ *  subreddit's rule without typing a number. Its own hold there goes too. */
+export async function clearHold(accountId: string, subreddit: string, by: string): Promise<void> {
+  const name = normalizeSubredditName(subreddit);
+  if (!name) throw new Error('Which subreddit?');
+  const [snap, rules] = await Promise.all([accounts().doc(accountId).get(), getCommunityRules()]);
+  if (!snap.exists) throw new Error('No such account.');
+  const own = normalizeHolds(snap.get('commentHolds'))[name];
+  const rule = rules[name];
+  await accounts()
+    .doc(accountId)
+    .update({
+      [`commentClears.${name}`]: {
+        minCommentKarma: Math.max(rule?.minCommentKarma ?? 0, own?.minCommentKarma ?? 0),
+        minAgeDays: Math.max(rule?.minAgeDays ?? 0, own?.minAgeDays ?? 0),
+        atMs: Date.now(),
+        by,
+      },
+      [`commentHolds.${name}`]: FieldValue.delete(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
 }
 
 /** The karma a person read off the profile. Lifts every hold it meets. */

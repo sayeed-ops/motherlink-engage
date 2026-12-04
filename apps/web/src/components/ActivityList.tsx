@@ -123,6 +123,7 @@ function Detail({ row, onRemoved }: { row: ActivityRow; onRemoved: (reason: Hold
         (marking ? (
           <RemovedByModsForm
             jobId={row.key.slice(4)}
+            accountId={row.accountId}
             subreddit={row.subreddit}
             accountLabel={row.accountLabel}
             onCancel={() => setMarking(false)}
