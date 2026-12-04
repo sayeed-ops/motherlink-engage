@@ -1,8 +1,14 @@
 // ============================================================
-// User-facing prompts for the "Bulk import from JSON" sections.
-// Built dynamically so we can bake in the company identifier and
-// avoid the AI confusing this request with other businesses the
-// user has discussed in the same chat session.
+// User-facing prompts for the "Bulk import from JSON" sections: the project
+// brief (Reddit → Settings) and the knowledge sources (Reddit → Knowledge).
+//
+// Since 2026-12-05 these are the operator's own texts, kept WORD FOR WORD —
+// do not edit the wording without the operator's say-so. The only thing the
+// code does is fill the "[INSERT …]" lines it has a value for (the company
+// typed on Settings; the project's saved details on Knowledge). Lines it has
+// no value for stay as "[INSERT …]" for the person to fill in.
+//
+// The previous prompts are archived unchanged in ./import-prompts-v1.ts.
 // ============================================================
 
 import type { RedditProject } from './types';
@@ -20,194 +26,479 @@ export type SourcesPromptContext = Pick<
   | 'forbiddenPhrases'
 >;
 
-const ANTI_CROSSTALK_HEADER = `IMPORTANT — SCOPE OF THIS REQUEST
-This prompt is about ONE specific company, identified below. If we have discussed other businesses or projects in this conversation, IGNORE THEM completely. Do not generate JSON for any company other than the one named here. If you are unsure which company I mean, STOP and ask me before generating anything.`;
+export const PROJECT_BRIEF_PROMPT = `You are helping me set up a new project in our internal Reddit Visibility tool.
 
-export function buildProjectImportPrompt(companyIdentifier: string): string {
-  const identifier = companyIdentifier.trim();
-  const companyLine = identifier
-    ? `Company name (or URL): ${identifier}`
-    : `Company name (or URL): [REPLACE THIS LINE with the specific company you want me to generate for]`;
+## IMPORTANT — SCOPE OF THIS REQUEST
 
-  return `You are helping me set up a new project in our internal Reddit Visibility tool.
+This prompt is about ONE specific company or campaign identified below. If we have discussed other businesses or projects in this conversation, IGNORE THEM completely.
 
-${ANTI_CROSSTALK_HEADER}
+## THE COMPANY
 
-THE COMPANY
-${companyLine}
+Company name or URL: [INSERT COMPANY]
 
-WHAT THE TOOL DOES
-For a given client, the tool monitors target subreddits for relevant discussions, scores each post as REPLY / MAYBE / SKIP, and generates short expert reply drafts grounded in a small set of knowledge sources. A human reviews every draft before anything is posted. Replies are meant to be helpful first, conversational, and Reddit-native — not marketing copy.
+Additional campaign context: [INSERT IF APPLICABLE]
 
-WHAT I NEED FROM YOU
-A single JSON object representing the project setup for the company above. I will paste it into the tool's "Bulk import" field.
+Target subreddits: [INSERT IF PREDEFINED]
 
-OUTPUT FORMAT
-Return exactly one fenced \`\`\`json\`\`\` block. No prose, no commentary, no apologies.
+## WHAT THE TOOL DOES
 
-SCHEMA
+For a given client, the tool monitors target subreddits for relevant discussions, scores each post as REPLY / MAYBE / SKIP, and generates short, knowledgeable reply drafts grounded in verified knowledge sources.
+
+A human reviews every draft before anything is posted.
+
+Replies should contribute meaningfully to existing conversations through informed opinions, observations, comparisons, arguments, constructive disagreements and factual explanations.
+
+The objective is conversational participation, not customer support or conventional marketing copy.
+
+## WHAT I NEED FROM YOU
+
+A single JSON object representing the project setup for the company or campaign above.
+
+## OUTPUT FORMAT
+
+Return exactly one fenced JSON block. No prose or commentary.
+
+## SCHEMA
+
+\`\`\`json
 {
-  "name": string,                    // Brand name as the audience knows it. Lowercase if the brand uses lowercase.
-  "websiteUrl": string,              // Full URL with https://
-  "companyDescription": string,      // 2–3 sentences in plain language. What we do, who for, what's distinctive.
-  "targetCustomer": string,          // Specific roles / situations of people who benefit. Not generic.
-  "productService": string,          // 1 sentence on what we sell or offer.
-  "targetSubreddits": string[],      // 5–10 subreddits, no "r/" prefix. Must actually exist. Mix tight ones (where almost every post is in-domain) with broader ones (where good posts surface weekly). Avoid mega-subs with no signal.
-  "keywords": string[],              // 8–14 phrases people ACTUALLY TYPE on Reddit when they have the problem we solve or are looking for alternatives. Include competitor names. Include pain phrases users use. Multi-word phrases will be auto-quoted in Reddit search. NOT generic category words.
-  "brandMentionStyle": string,       // 2–4 sentences. WHEN to mention us (directly relevant posts only vs. casual asides), HOW to mention us (one-line natural reference, never push), what to lead with (the user's problem, not the brand). Include a "never push, never spam" clause.
-  "forbiddenPhrases": string[]       // 4–8 hype-y / dishonest / anti-competitive phrases. E.g. "the best X", "100% guaranteed", "X is dying", absolute claims, attacks on competitors.
+  "name": "",
+  "websiteUrl": "",
+  "companyDescription": "",
+  "targetCustomer": "",
+  "productService": "",
+  "targetSubreddits": [],
+  "keywords": [],
+  "brandMentionStyle": "",
+  "forbiddenPhrases": []
+}
+\`\`\`
+
+## RESEARCH PROCESS
+
+Before generating the project:
+
+1. Understand the company's products, services, educational resources, audience, competitors and market positioning.
+2. Identify the problems, interests, preferences, activities and debates associated with its industry.
+3. Identify recurring conversations in which the company has genuine subject-matter knowledge to contribute.
+4. Determine whether the project is evergreen, product-specific, event-driven or campaign-specific.
+5. Research relevant communities and the vocabulary people actually use when discussing these subjects.
+
+Do not assume that every relevant conversation must involve purchase intent.
+
+## CONTENT SCOPE
+
+Represent the company across the following dimensions where applicable:
+
+- Products and services
+- Individual product features
+- Competitors and alternatives
+- Customer problems and frustrations
+- Educational topics and resources
+- Audience interests and activities
+- Industry debates and misconceptions
+- Adjacent products and experiences
+- Relevant events, trends and seasonal developments
+
+Adjust the weighting according to the campaign objective rather than applying a fixed commercial-to-educational ratio.
+
+For event-driven campaigns, prioritise the event, associated entities, relevant discussions and time-sensitive context.
+
+## FIELD REQUIREMENTS
+
+**name**
+
+Brand or campaign name as the audience knows it.
+
+**websiteUrl**
+
+Full official website URL with HTTPS.
+
+**companyDescription**
+
+2–4 sentences describing the company, its offerings, relevant subject-matter expertise and the project's discussion scope.
+
+Explain what conversations the project is intended to contribute to, not just what the company sells.
+
+**targetCustomer**
+
+Describe the specific audiences, situations, interests, problems and discussion behaviours relevant to the project.
+
+Include people participating in relevant conversations, not only people actively looking to purchase something.
+
+**productService**
+
+One sentence describing the company's relevant products, services and educational value.
+
+**targetSubreddits**
+
+Select 5–10 verified, existing subreddits without the r/ prefix.
+
+Include a suitable mixture of:
+
+- Core product or industry communities
+- Specialist subject-matter communities
+- Communities discussing related problems
+- Relevant audience and interest communities
+- Event-specific communities where applicable
+
+Prioritise topical relevance and genuine discussion activity rather than subreddit size alone.
+
+Check whether the intended participation is permitted by community rules.
+
+If the user provides a specific subreddit list, use only those subreddits.
+
+**keywords**
+
+Generate 8–14 searchable seed phrases based on actual discussion vocabulary.
+
+Cover relevant combinations of:
+
+- Product and feature discussions
+- Competitor comparisons
+- Recurring problems and frustrations
+- Personal preferences and experiences
+- Common disagreements and debates
+- Educational topics
+- Relevant entities, events and developments
+
+Keywords should identify existing conversations rather than merely describe the company's offerings.
+
+Avoid overly broad category words and unnecessarily long search phrases.
+
+For event-driven campaigns, include alternative spellings, abbreviations, entity names and event-specific terminology.
+
+Distinguish verified discussion vocabulary from proposed seed keywords.
+
+**brandMentionStyle**
+
+Define both conversational behaviour and appropriate brand participation.
+
+The reply generator should:
+
+- Lead with the user's problem, opinion or discussion topic.
+- Take a clear, reasoned position when appropriate.
+- Contribute an overlooked detail, comparison, observation or constructive counterargument.
+- Match the energy and formality of the conversation.
+- Prefer concise responses of approximately 15–50 words.
+- Avoid unnecessary summaries, formal introductions and customer-service language.
+- Mention the brand only when genuinely relevant and permitted.
+- Clearly disclose commercial affiliations when relevant.
+- Never fabricate personal experiences, testimonials or independent identities.
+- Never push, never spam.
+
+Ordinary topical discussions should remain non-promotional when a commercial reference would not add genuine value.
+
+**forbiddenPhrases**
+
+Provide 4–8 phrases that the generator must avoid.
+
+Include misleading claims, promotional clichés, fabricated experience statements, competitor attacks and unnecessarily robotic language.
+
+## QUALITY BAR
+
+- Research and verify factual company information.
+- Do not invent subreddits, product features, resources or customer experiences.
+- Do not confuse topical relevance with commercial intent.
+- Do not force brand mentions into unrelated conversations.
+- Avoid marketing language.
+- Respect community rules, disclosure requirements and applicable restrictions.
+- Generate directly unless essential campaign information is missing.`;
+
+export const KNOWLEDGE_SOURCES_PROMPT = `You are helping me set up knowledge sources for a project in our internal Reddit Visibility tool.
+
+## IMPORTANT — SCOPE OF THIS REQUEST
+
+This prompt is about ONE specific company or campaign identified below. If we have discussed other businesses or projects in this conversation, IGNORE THEM completely.
+
+## THE COMPANY
+
+Company name: [INSERT]
+
+Website: [INSERT]
+
+Description: [INSERT]
+
+Target customer: [INSERT]
+
+Product / service: [INSERT]
+
+Brand mention style: [INSERT]
+
+Forbidden phrases: [INSERT]
+
+Additional campaign context: [INSERT IF APPLICABLE]
+
+## CONTEXT
+
+Knowledge sources are 4–8 short, factual references that ground the tool's Reddit reply drafts in verified information.
+
+The tool uses these knowledge sources to participate in existing conversations through:
+
+- Informed opinions
+- Observations
+- Arguments
+- Comparisons
+- Constructive disagreements
+- Alternative interpretations
+- Factual explanations
+
+Knowledge sources should provide enough subject-matter depth to support multiple reasonable perspectives rather than merely answering customer questions.
+
+The objective is knowledgeable, conversational participation, not customer support or conventional marketing copy.
+
+## WHAT I NEED FROM YOU
+
+A JSON array of knowledge source objects for the company or campaign above.
+
+## OUTPUT FORMAT
+
+Return exactly one fenced JSON block containing an array. No prose or commentary.
+
+## SCHEMA
+
+\`\`\`json
+[
+  {
+    "type": "url",
+    "title": "",
+    "url": "",
+    "summary": "",
+    "keyPoints": [],
+    "answerAngles": [],
+    "relatedProblems": []
+  }
+]
+\`\`\`
+
+## CONVERSATION-ORIENTED RESEARCH
+
+Before selecting knowledge sources, identify the recurring conversations, arguments, disagreements, interests and misconceptions associated with the project's subject.
+
+Research relevant community discussions alongside authoritative factual sources.
+
+For each potential knowledge source, consider:
+
+- What interesting opinions could this knowledge support?
+- What common assumptions could it challenge?
+- What comparisons could it enable?
+- What overlooked details could it introduce?
+- What recurring conversations could benefit from it?
+- Can it support different reasonable perspectives?
+- Does it provide specific details rather than generic information?
+
+Prioritise sources that enable multiple substantive contributions instead of sources that only answer a narrow factual question.
+
+## COVERAGE
+
+Aim for 4–8 high-quality knowledge sources selected according to the project's objectives and recurring discussion topics.
+
+Distribute knowledge across the following categories:
+
+### 1. Factual knowledge
+
+Verified statistics, historical information, technical details, product functionality, current developments and relevant events.
+
+### 2. Analytical knowledge
+
+Detailed analysis, comparisons, competing interpretations, industry perspectives, strengths, weaknesses and factors influencing outcomes.
+
+### 3. Community intelligence
+
+Recurring debates, popular opinions, disagreements, misconceptions, frustrations and interests identified through genuine community research.
+
+Distinguish community opinions from established facts.
+
+### 4. Brand knowledge
+
+Relevant products, services, educational resources, official announcements, documented limitations and verified promotional conditions.
+
+Sources may include:
+
+- Company-owned educational resources
+- Official product documentation
+- Authoritative third-party publications
+- Industry research and reports
+- Official organisations
+- Technical analysis
+- Historical records
+- Relevant community discussions
+- Official campaign documents
+
+Do not restrict sources to company-owned websites.
+
+Prioritise their usefulness to the conversation rather than their association with the brand.
+
+Adjust the source distribution according to the project type.
+
+For event-driven campaigns, prioritise current event information, historical context, relevant entities, analytical perspectives and official campaign conditions.
+
+For evergreen campaigns, prioritise recurring problems, product knowledge, comparisons, industry debates and educational resources.
+
+## FIELD REQUIREMENTS
+
+**type**
+
+Use "url" for a verified web page.
+
+Use "pasted_text" for supplied documents, internal campaign references or explicitly labelled research syntheses that do not have a single source URL.
+
+**title**
+
+A short, descriptive title that identifies the source's subject and knowledge value.
+
+Prefer descriptive titles such as:
+
+- Historical Performance and Tactical Lessons
+- Product Limitations and Trade-offs
+- Competitor Comparison and User Preferences
+- Common Misconceptions and Technical Context
+
+**url**
+
+The full, verified source URL.
+
+Use null for pasted_text sources.
+
+Never invent a URL or assume a page exists.
+
+**summary**
+
+2–3 factual sentences explaining what the source establishes and why it is relevant to existing discussions.
+
+Include contextual details, limitations or competing perspectives where supported.
+
+Distinguish historical information from current conditions.
+
+**keyPoints**
+
+3–5 specific, verifiable factual claims supported by the source.
+
+Prefer facts with enough substance to support an interesting observation, comparison or argument.
+
+Include relevant specifics such as:
+
+- Historical outcomes
+- Product capabilities and limitations
+- Meaningful statistics
+- Technical differences
+- Relevant examples
+- Factors influencing outcomes
+- Documented trade-offs
+
+Avoid vague statements, promotional claims and unsupported conclusions.
+
+Separate facts from interpretation.
+
+**answerAngles**
+
+3–5 specific conversational angles that can be developed from the source.
+
+These should include, where appropriate:
+
+- Debatable interpretations
+- Overlooked details
+- Comparisons and trade-offs
+- Counterarguments
+- Common misconceptions
+- Alternative perspectives
+- Reasoned predictions where appropriate
+- Constructive criticism
+
+Frame angles as meaningful positions or questions to discuss rather than generic subjects to explain.
+
+Examples:
+
+Weak: "Explaining product features"
+
+Stronger: "Whether the additional features justify the higher price"
+
+Weak: "Historical match context"
+
+Stronger: "Why previous results may be misleading when predicting the next match"
+
+Weak: "Competitor comparison"
+
+Stronger: "Situations where the cheaper competitor may actually be the better fit"
+
+Each angle should enable substantive conversational participation without forcing a predetermined conclusion.
+
+**relatedProblems**
+
+3–5 realistic examples of discussion triggers.
+
+Include a mixture of:
+
+- Questions
+- Opinions
+- Complaints
+- Controversial statements
+- Assumptions
+- Comparisons
+- Personal preferences
+- Recurring disagreements
+
+Do not restrict these to customer pain points or purchase intent.
+
+Use natural language resembling how people discuss the topic on Reddit.
+
+Examples:
+
+- Everyone seems to be overlooking this feature.
+- I don't understand why people pay extra for this.
+- That previous result doesn't tell us much.
+- People are giving this company too much credit.
+- The cheaper alternative works perfectly fine for me.
+
+Treat generated examples as hypothetical discussion triggers, not verified Reddit quotations.
+
+## KNOWLEDGE QUALITY
+
+The resulting knowledge must support short, confident and conversational contributions.
+
+Confidence should come from specific subject-matter knowledge and sound reasoning, not exaggerated certainty.
+
+Do not:
+
+- Invent statistics, URLs, product features or quotations.
+- Present speculation as established fact.
+- Fabricate personal experiences or testimonials.
+- Treat community opinions as verified facts.
+- Disguise commercial affiliation.
+- Force brand references into ordinary discussions.
+- Use stale information as though it is current.
+- Include sources merely because they mention the brand.
+
+Verify every source before including it.
+
+For time-sensitive information, identify the relevant date and indicate when information requires rechecking.
+
+All sources and answer angles must respect the project's brand mention style, community rules and applicable restrictions.
+
+Generate directly unless essential information is missing.`;
+
+/** Replace one whole "<label>[INSERT…]" line, only when there is a value. */
+function fill(text: string, line: string, value: string): string {
+  const v = value.trim();
+  if (!v) return text;
+  const at = text.indexOf(line);
+  if (at < 0) return text;
+  const prefix = line.slice(0, line.indexOf('['));
+  return text.slice(0, at) + prefix + v + text.slice(at + line.length);
 }
 
-CONTENT SCOPE RULE
-
-Do not model the company solely around the products or services it sells.
-
-Many companies create value through both:
-
-1. Commercial offerings (products, services, software, subscriptions, consulting, etc.)
-2. Educational resources (blogs, guides, newsletters, research, tutorials, tools, calculators, community content, FAQs, documentation, learning materials, industry insights)
-
-When generating:
-
-* targetSubreddits
-* keywords
-* targetCustomer
-* companyDescription
-* productService
-
-represent BOTH aspects of the business.
-
-Weighting guideline:
-
-* 50-60% Commercial Intent
-* 20-30% Educational / Resource Intent
-* 20-30% Adjacent Problems and Early-Stage Research
-
-KEYWORD RULES
-
-Do not generate keywords only from what the company sells.
-
-Generate keywords from three categories:
-
-1. Commercial Intent
-   People looking for products, services, competitors, alternatives, recommendations, pricing, setup help, or buying advice.
-
-2. Educational Content & Resources
-   Topics covered by the company's blog, newsletter, guides, research, tutorials, documentation, FAQs, calculators, or learning resources.
-
-3. Adjacent Problems
-   Questions users ask before they know they need the product or service. Include frustrations, pain points, workflows, industry questions, and broader category discussions.
-
-SUBREDDIT RULES
-
-Do not select subreddits only where people buy products.
-
-Include:
-
-* Communities discussing the product/service itself
-* Communities discussing the problems the product solves
-* Communities discussing educational topics the company regularly publishes about
-
-Example:
-
-A CRM company may target:
-
-* CRM discussions
-* Sales discussions
-* Marketing discussions
-* Lead generation discussions
-
-An outdoor gear brand with trail guides and conservation content may target:
-
-* Hiking and backpacking gear discussions
-* Trip planning and trail communities
-* Ultralight and camping technique discussions
-* National parks and conservation communities
-* Adjacent outdoor fitness and trail running communities
-
-The final project should represent the full value users receive from the company, not only the product being sold.
-
-QUALITY BAR
-- Keywords must be searchable phrases, not category words. Bad: "analytics". Good: "google analytics alternative", "GA4 confusing".
-- Subreddits must actually exist and house real target customers. Don't invent.
-- brandMentionStyle must explicitly say "never push, lead with the user's problem".
-- No marketing voice anywhere. No "best", "revolutionary", "game-changer", "leading".
-
-PROCESS
-Ask up to 4 clarifying questions if needed — typically about (a) primary competitor for comparison, (b) current positioning, (c) subreddits we've had success in, (d) brand voice rules. Otherwise generate directly.
-
-ADDITIONAL CONTEXT (optional)
-[paste any extra info about this company here — site URL, target customers, main competitors, pricing model, brand voice notes]
-`;
+export function buildProjectImportPrompt(companyIdentifier: string): string {
+  return fill(PROJECT_BRIEF_PROMPT, 'Company name or URL: [INSERT COMPANY]', companyIdentifier);
 }
 
 export function buildSourcesImportPrompt(project: SourcesPromptContext): string {
-  const fmtMulti = (val: string) => (val.trim() ? val : '(not specified)');
-  const fmtList = (arr: string[]) => (arr.length > 0 ? arr.join(', ') : '(none)');
-
-  return `You are helping me set up knowledge sources for a project in our internal Reddit Visibility tool.
-
-${ANTI_CROSSTALK_HEADER}
-
-THE COMPANY
-Company name: ${project.name}
-Website: ${project.websiteUrl || '(not specified)'}
-Description: ${fmtMulti(project.companyDescription)}
-Target customer: ${fmtMulti(project.targetCustomer)}
-Product / service: ${fmtMulti(project.productService)}
-Brand mention style: ${fmtMulti(project.brandMentionStyle)}
-Forbidden phrases: ${fmtList(project.forbiddenPhrases)}
-
-CONTEXT
-Knowledge sources are 4–8 short, factual references the tool uses to ground reply drafts in something real. They are NOT marketing copy. Each source distills one page or document into: a summary, the 3–5 key factual claims it supports, the angles it can speak to, and the customer problems it addresses. The tool's draft generator pulls from these to produce credible Reddit replies that match the brand mention style above.
-
-Important: on Reddit, a link to a free guide, a useful newsletter issue, an open-source repo, or a research report consistently lands BETTER than a link to a pricing or product page. Skew toward genuinely-useful, non-commercial resources the company has published. Commercial pages still matter, but they are usually 1–2 sources out of the set, not the whole set.
-
-WHAT I NEED FROM YOU
-A JSON array of knowledge source objects for the company above. I will paste it into the tool's "Bulk import" field on the Knowledge tab.
-
-OUTPUT FORMAT
-Return exactly one fenced \`\`\`json\`\`\` block containing an array. No prose, no commentary.
-
-SCHEMA (array of these)
-{
-  "type": "url",                     // Use "url" for any web page. Use "pasted_text" only if it's content you'd paste directly.
-  "title": string,                   // Short, descriptive. Examples: "Pricing", "vs Substack", "How it works", "Case study: Morning Brew", "Newsletter archive: weekly send", "Beginner's guide to X", "Free template: Y", "Open-source repo".
-  "url": string,                     // Full URL (or null when type is "pasted_text").
-  "summary": string,                 // 2–3 factual sentences distilling what the page says. Not promotional.
-  "keyPoints": string[],             // 3–5 short factual claims the source supports. Each one should be quotable in a Reddit reply without needing further citation.
-  "answerAngles": string[],          // 2–4 short phrases describing the KINDS of Reddit questions this source helps answer.
-  "relatedProblems": string[]        // 3–5 ways the target customer might describe the underlying pain in their own words.
-}
-
-COVERAGE
-Aim for 4–6 sources. The best mix usually pulls from THREE buckets — and the bias should be toward educational and community resources, not product pages, because those are what work on Reddit.
-
-EDUCATIONAL / COMMUNITY resources (pick 2–3 — these are usually the best Reddit material):
-  - In-depth blog posts or long-form guides on the problem space
-  - The company's newsletter (general archive + notable individual issues if there's a flagship one)
-  - Free guides, frameworks, templates, calculators, or tools the company has published
-  - Research / data reports with quotable findings
-  - Open-source repos, public glossaries, concept explainers, documentation that helps non-customers
-  - Notable podcast episodes, talks, or YouTube content the team has produced
-
-COMMERCIAL / POSITIONING pages (pick 1–2):
-  - Headline value prop / "how it works"
-  - Pricing or free-tier (still answers a lot of "what should I use" questions)
-  - "vs main competitor" or comparable positioning page
-
-CREDIBILITY / PROOF (pick 0–1):
-  - Case study, founder story, big customer logo, press coverage, testimonials
-
-For each source you propose, ask yourself: "Would a Reddit user genuinely thank me for linking to this in a reply, or would it feel like a sales pitch?" If the answer is "sales pitch," drop it. Three excellent useful sources beats six mediocre commercial ones.
-
-QUALITY BAR
-- summary and keyPoints must be FACTUAL — things the source page actually supports. No fabricated stats, no invented quotes.
-- answerAngles should be phrases a Reddit poster would care about, not internal marketing language.
-- The angles and sources must respect the brand mention style and forbidden phrases declared above.
-- No "best", "game-changer", "revolutionary", "amazing".
-
-PROCESS
-Ask up to 4 clarifying questions if needed — typically about (a) does the company publish a newsletter, blog, or research and which issues/posts have been most loved, (b) any free tools / templates / open-source things they offer, (c) the primary competitor for comparison, (d) the most differentiated proof point. Otherwise generate directly using the company info above.
-`;
+  let text = KNOWLEDGE_SOURCES_PROMPT;
+  text = fill(text, 'Company name: [INSERT]', project.name ?? '');
+  text = fill(text, 'Website: [INSERT]', project.websiteUrl ?? '');
+  text = fill(text, 'Description: [INSERT]', project.companyDescription ?? '');
+  text = fill(text, 'Target customer: [INSERT]', project.targetCustomer ?? '');
+  text = fill(text, 'Product / service: [INSERT]', project.productService ?? '');
+  text = fill(text, 'Brand mention style: [INSERT]', project.brandMentionStyle ?? '');
+  text = fill(text, 'Forbidden phrases: [INSERT]', (project.forbiddenPhrases ?? []).join(', '));
+  return text;
 }
