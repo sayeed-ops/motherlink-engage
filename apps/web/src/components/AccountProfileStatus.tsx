@@ -1,13 +1,14 @@
 'use client';
 
-import { useState } from 'react';
-import { apiGet, apiPost, ApiError } from '@/lib/api';
+import { useEffect, useState } from 'react';
+import { apiGet, apiPost, apiPut, ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/context/AuthContext';
 import ProfileFields, { EMPTY_PROFILE_FIELDS, type ProfileFieldValues } from './ProfileFields';
 
 // On an account card: how its AdsPower profile is coming along, a way to set one
 // up when it has none (after a refusal, or an older account), and — for the
-// owner — the stored comment.
+// owner — the stored comment, which they can edit: the edit is saved in Engage
+// and copied into the AdsPower profile's remark by the agent.
 
 export interface Provisioning {
   state: 'creating' | 'failed' | 'done' | '';
@@ -41,6 +42,62 @@ export default function AccountProfileStatus({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [comment, setComment] = useState<string | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [sync, setSync] = useState<{ taskId: string; state: 'waiting' | 'done' | 'failed'; error: string } | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+
+  // Follow the AdsPower update until the agent has done it (it may have to wake
+  // the server first, so allow a few minutes).
+  useEffect(() => {
+    if (!sync || sync.state !== 'waiting') return;
+    let tries = 0;
+    const timer = setInterval(async () => {
+      tries += 1;
+      try {
+        const t = await apiGet<{ status: string; error: string }>(`/api/accounts/profile-tasks/${sync.taskId}`);
+        if (t.status === 'done') setSync({ ...sync, state: 'done' });
+        else if (t.status === 'failed') setSync({ ...sync, state: 'failed', error: t.error });
+      } catch {
+        /* keep trying */
+      }
+      if (tries > 100) clearInterval(timer);
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [sync]);
+
+  async function startEdit() {
+    setError(null);
+    try {
+      const current = comment ?? (hasComment ? (await apiGet<{ comment: string }>(`/api/accounts/${accountId}/comment`)).comment : '');
+      setComment(current || null);
+      setDraft(current);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not open the comment.');
+    }
+  }
+
+  async function saveEdit() {
+    if (draft === null) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const r = await apiPut<{ taskId: string | null }>(`/api/accounts/${accountId}/comment`, { comment: draft });
+      setComment(draft.trim() || '(empty)');
+      setDraft(null);
+      if (r.taskId) {
+        setSync({ taskId: r.taskId, state: 'waiting', error: '' });
+        setNote(null);
+      } else {
+        setSync(null);
+        setNote('Saved in Engage. This account has no AdsPower profile, so nothing to update there.');
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not save the comment.');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function create() {
     setBusy(true);
@@ -89,18 +146,68 @@ export default function AccountProfileStatus({
             Show comment
           </button>
         )}
-        {comment !== null && (
-          <button className="btn btn-ghost btn-sm" onClick={() => setComment(null)}>
-            Hide comment
+        {isOwner && !hasComment && comment === null && draft === null && (
+          <button className="btn btn-ghost btn-sm" onClick={startEdit}>
+            Add comment
           </button>
+        )}
+        {comment !== null && draft === null && (
+          <>
+            <button className="btn btn-ghost btn-sm" onClick={startEdit}>
+              Edit comment
+            </button>
+            <button className="btn btn-ghost btn-sm" onClick={() => setComment(null)}>
+              Hide comment
+            </button>
+          </>
         )}
       </div>
 
-      {comment !== null && (
+      {comment !== null && draft === null && (
         <pre className="bordered small" style={{ whiteSpace: 'pre-wrap', margin: 0 }}>
           {comment}
         </pre>
       )}
+
+      {draft !== null && (
+        <div className="stack" style={{ gap: 6 }}>
+          <textarea
+            className="input small"
+            rows={6}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            maxLength={1500}
+            autoFocus
+          />
+          <p className="text-dim small" style={{ margin: 0 }}>
+            {hasProfile
+              ? 'Saved in Engage (encrypted), then copied into the AdsPower profile’s remark by the server.'
+              : 'Saved in Engage (encrypted). This account has no AdsPower profile yet.'}{' '}
+            {draft.length}/1500
+          </p>
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn btn-primary btn-sm" onClick={saveEdit} disabled={saving}>
+              {saving ? 'Saving…' : 'Save'}
+            </button>
+            <button className="btn btn-ghost btn-sm" onClick={() => setDraft(null)} disabled={saving}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {sync?.state === 'waiting' && (
+        <p className="text-warning small" style={{ margin: 0 }}>
+          Saved. Updating AdsPower — this wakes the server if it is asleep (a few minutes).
+        </p>
+      )}
+      {sync?.state === 'done' && <p className="text-success small" style={{ margin: 0 }}>Saved and updated in AdsPower.</p>}
+      {sync?.state === 'failed' && (
+        <p className="text-error small" style={{ margin: 0 }}>
+          Saved in Engage, but AdsPower was not updated: {sync.error || 'unknown error'}
+        </p>
+      )}
+      {note && <p className="text-dim small" style={{ margin: 0 }}>{note}</p>}
 
       {setup && (
         <div className="bordered stack" style={{ gap: 10 }}>

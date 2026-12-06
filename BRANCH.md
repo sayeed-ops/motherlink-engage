@@ -1,6 +1,10 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-06 · everything below is **in production**. Agent parts (profile visits, closing profiles, signed-out accounts, the community check before joining) were installed with `UPDATE.bat` on 6 Dec (the server had still been on the 26 Oct agent)._
+_Last updated 2026-12-06 · **Account comments can be edited** is on the branch only; everything else below is **in production**. Agent parts (profile visits, closing profiles, signed-out accounts, the community check before joining) were installed with `UPDATE.bat` on 6 Dec (the server had still been on the 26 Oct agent)._
+
+## Account comments can be edited, and AdsPower follows (new — branch only; agent part needs `UPDATE.bat`)
+- **Accounts → a card → Show comment → Edit comment** (owner only): change the text and Save. It is saved in Engage (encrypted, as before) and the server copies it into the AdsPower profile's remark, so both say the same. The card shows "Updating AdsPower…" until it is done, or why AdsPower refused. Accounts with no comment get **Add comment**. Every edit is in the activity log.
+- Only Engage → AdsPower: a remark changed by hand in AdsPower is not copied back.
 
 ## Profile visits off, profiles close after each job, locked accounts caught (new — agent updated 6 Dec)
 - **The agent no longer opens an account's own profile to read its karma** (turned off 6 Dec 2026). It used to end a session every few days with a 2–4 second visit to the profile and a jump back home, sometimes on old.reddit; the numbers it read were wrong. Karma now only comes from what someone types in (Autopilot tab → Comment holds). The account dashboard says so, and its "Update data" button is gone.

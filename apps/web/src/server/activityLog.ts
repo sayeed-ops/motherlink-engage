@@ -41,6 +41,7 @@ export type LogAction =
   | 'warmup.session_queued'
   | 'warmup.session_cancelled'
   | 'account.comment_revealed'
+  | 'account.comment_edited'
   | 'warmup.autopilot_on'
   | 'warmup.autopilot_comment_now'
   | 'warmup.autopilot_comments_on'

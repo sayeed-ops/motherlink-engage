@@ -4,7 +4,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './admin';
 import { wakeAgent } from './agentWake';
 import { encryptionConfigured, openSecret, sealSecret, type SecretEnvelope } from './crypto';
-import { adsPowerCreateBody, type ProfileSpec } from '@/modules/accounts/profileSpec';
+import { adsPowerCreateBody, REMARK_MAX, type ProfileSpec } from '@/modules/accounts/profileSpec';
 import type { ParsedProxy } from '@/modules/accounts/proxy';
 
 // AdsPower work that Engage hands to the agent: testing a proxy, and creating a
@@ -22,7 +22,7 @@ import type { ParsedProxy } from '@/modules/accounts/proxy';
 // to the browser) — not on the account, which every signed-in user can read.
 // Only the owner can open it (see /api/accounts/[accountId]/comment).
 
-export type ProfileTaskKind = 'proxy-test' | 'create-profile';
+export type ProfileTaskKind = 'proxy-test' | 'create-profile' | 'update-remark';
 
 export interface ProxyTestResult {
   ip: string;
@@ -94,6 +94,22 @@ export async function queueCreateProfile(
   return ref.id;
 }
 
+/** Copy an edited comment into the account's AdsPower remark. The text rides
+ *  on the task (as `body`) only until the agent has used it, like a create. */
+export async function queueUpdateRemark(accountId: string, profileId: string, comment: string, uid: string): Promise<string> {
+  const ref = tasks().doc();
+  await ref.set({
+    kind: 'update-remark',
+    status: 'queued',
+    accountId,
+    body: { profileId, remark: comment.trim().slice(0, REMARK_MAX) },
+    createdBy: uid,
+    createdAt: FieldValue.serverTimestamp(),
+  });
+  await wakeAgent('AdsPower remark update queued');
+  return ref.id;
+}
+
 export interface TaskView {
   kind: ProfileTaskKind;
   status: 'queued' | 'running' | 'done' | 'failed';
@@ -127,6 +143,7 @@ export async function saveAccountComment(accountId: string, comment: string): Pr
   const ref = adminDb().collection('accountSecrets').doc(accountId);
   if (!text) {
     await ref.delete();
+    await adminDb().collection('accounts').doc(accountId).set({ hasComment: false }, { merge: true });
     return;
   }
   await ref.set({ comment: sealSecret(text, ctxFor(accountId)), updatedAt: FieldValue.serverTimestamp() });

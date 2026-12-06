@@ -1118,6 +1118,24 @@ async function runProfileTask({ ref, task }) {
     }
     return;
   }
+  if (task.kind === 'update-remark') {
+    // The owner edited the account's comment in Engage: copy it into the
+    // profile's remark. v2 first, v1 for an older AdsPower (same as create).
+    const { profileId = '', remark = '' } = task.body || {};
+    try {
+      if (!profileId) throw new Error('no AdsPower profile id on the task.');
+      await adspower('/api/v2/browser-profile/update', { profile_id: profileId, remark }).catch((e) =>
+        /unknown error|not found|404/i.test(e.message) ? adspower('/api/v1/user/update', { user_id: profileId, remark }) : Promise.reject(e),
+      );
+      await store.finishProfileTask(ref, { status: 'done', result: { profileId } });
+      log(`updated the AdsPower remark of profile ${profileId} (account ${task.accountId}).`);
+    } catch (e) {
+      const why = String(e.message || e).replace(/^AdsPower API [^:]+: /, '');
+      log(`could not update the AdsPower remark for account ${task.accountId}: ${why}`);
+      await store.finishProfileTask(ref, { status: 'failed', error: `AdsPower refused: ${why}` });
+    }
+    return;
+  }
   await store.finishProfileTask(ref, { status: 'failed', error: `Unknown task "${task.kind}".` });
 }
 
