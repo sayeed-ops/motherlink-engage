@@ -80,7 +80,15 @@ const STALE_WARMUP_MS = Number(process.env.STALE_WARMUP_MS || 15 * 60 * 1000);
 // How stale captured stats may get before the agent re-reads the profile on its
 // next session. Keeps the profile visit occasional (human), not every-post.
 const STATS_MAX_AGE_MS = Number(process.env.STATS_MAX_AGE_MS || 3 * 24 * 60 * 60 * 1000); // 3 days
-const CLOSE_AFTER = String(process.env.CLOSE_AFTER || '').trim() === '1';
+// CLOSE EACH PROFILE WHEN ITS JOB IS DONE (default since 2026-12-06, the
+// operator's rule). Before, CLOSE_AFTER=0 left every profile the agent had used
+// open until the server slept — up to ten SunBrowsers at once, each keeping a
+// logged-in Reddit tab alive in the background, so accounts looked "online" for
+// hours after a short session. The old CLOSE_AFTER variable is ignored on
+// purpose (the server's .env still says 0); only KEEP_PROFILES_OPEN=1 keeps them
+// open, for local debugging. A profile stopped by a human check is NOT closed —
+// that path never reaches stopProfile, so the person finds it open.
+const CLOSE_AFTER = String(process.env.KEEP_PROFILES_OPEN || '').trim() !== '1';
 // The cloud server only: shut Windows down once there has been nothing to do for
 // agents/control.idleSleepMinutes (default 5), which on AWS stops the server and
 // its bill. Engage starts it again when a task is queued. Off unless set — a
@@ -513,6 +521,17 @@ async function captureFollowedSubreddits({ wsEndpoint, jc }) {
     browser.disconnect();
   }
 }
+
+// PROFILE VISITS ARE TURNED OFF (2026-12-06, the operator's decision).
+//
+// Every 3 days (and after every failed reading) a session ended by opening the
+// account's own profile for 2–4 seconds, reading the karma, and jumping back to
+// the home feed — the same identical move each time, sometimes on old.reddit.
+// It looked automated and the numbers it read were wrong (accounts days into
+// warm-up showed 1,000+ karma). Karma now comes only from what a person types in
+// (comment holds). Do not turn this back on without asking the operator.
+// captureAccountStats() is kept, unused, only so the history reads clearly.
+const PROFILE_STATS_VISITS = false;
 
 async function captureAccountStats({ wsEndpoint, username, accountId, jc }) {
   if (!username) return null; // no profile to visit without a handle
@@ -1249,7 +1268,7 @@ async function processJob(jc) {
       }
     }
 
-    if (job.expectedUsername && shouldCaptureStats(account, Date.now())) {
+    if (PROFILE_STATS_VISITS && job.expectedUsername && shouldCaptureStats(account, Date.now())) {
       jc.setStage('reading account stats');
       try {
         const snap = await captureAccountStats({ wsEndpoint, username: job.expectedUsername, accountId: job.accountId, jc });
@@ -1282,7 +1301,7 @@ async function processJob(jc) {
       return store.failJob(ref, e.message, e.trace);
     }
 
-    if (job.expectedUsername && shouldCaptureStats(account, Date.now())) {
+    if (PROFILE_STATS_VISITS && job.expectedUsername && shouldCaptureStats(account, Date.now())) {
       jc.setStage('reading account stats');
       try {
         const snap = await captureAccountStats({ wsEndpoint, username: job.expectedUsername, accountId: job.accountId, jc });
@@ -1334,7 +1353,7 @@ async function processJob(jc) {
     return store.failJob(ref, e.message, e.trace);
   }
 
-  if (job.expectedUsername && shouldCaptureStats(account, Date.now())) {
+  if (PROFILE_STATS_VISITS && job.expectedUsername && shouldCaptureStats(account, Date.now())) {
     jc.setStage('reading account stats');
     try {
       const snap = await captureAccountStats({ wsEndpoint, username: job.expectedUsername, accountId: job.accountId, jc });

@@ -1,8 +1,6 @@
 'use client';
 
-import { useState } from 'react';
-import { RefreshCw, TrendingUp, Award, Users2, CalendarClock, MessageSquare, FileText } from 'lucide-react';
-import { apiPost, ApiError } from '@/lib/api';
+import { TrendingUp, Award, Users2, CalendarClock, MessageSquare, FileText } from 'lucide-react';
 import ActivityList from '@/components/ActivityList';
 import type { AccountStats, AccountStatSnapshot } from '@/modules/reddit/types';
 import type { AccountActivity } from '@/server/accountActivity';
@@ -103,40 +101,23 @@ export default function AccountDashboard({
   snapshots,
   activity,
   activityLoading,
-  canManage,
 }: {
   accountId: string;
   account: Record<string, unknown>;
   snapshots: AccountStatSnapshot[] | null;
   activity: AccountActivity | null;
   activityLoading: boolean;
-  canManage: boolean;
+  /** Unused since the Update data button went (2026-12-06). */
+  canManage?: boolean;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [justRequested, setJustRequested] = useState(false);
 
   const stats = account.stats as AccountStats | undefined;
   const baseline = (account.statsBaseline as AccountStats | undefined) ?? stats;
   const registeredHereMs = ms(account.createdAt);
-  const refreshPending = !!account.statsRefreshRequestedAt || justRequested;
   const manualKarma = (account.karma as number) ?? 0;
 
   // Karma trend from snapshots (they arrive newest-first → chronological for the line).
   const karmaSeries = snapshots ? [...snapshots].reverse().map((s) => s.totalKarma) : [];
-
-  async function requestRefresh() {
-    setBusy(true);
-    setError(null);
-    try {
-      await apiPost(`/api/accounts/${accountId}/refresh-stats`, {});
-      setJustRequested(true);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not request a refresh.');
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
     <div className="sections">
@@ -147,24 +128,17 @@ export default function AccountDashboard({
             <h3 style={{ marginBottom: 2 }}>Reddit-side stats</h3>
             <p className="text-dim small" style={{ marginBottom: 0 }}>
               {stats
-                ? `Captured in-session · updated ${relTime(stats.capturedAtMs)}`
-                : 'Not captured yet — the agent reads these the next time it opens this profile.'}
+                ? `Last automatic reading ${relTime(stats.capturedAtMs)} — not reliable, kept only as history.`
+                : 'No automatic reading.'}
             </p>
           </div>
-          {canManage && (
-            <button className="btn btn-secondary btn-sm" onClick={requestRefresh} disabled={busy}>
-              <RefreshCw size={13} /> {busy ? 'Requesting…' : 'Update data'}
-            </button>
-          )}
         </div>
 
-        {error && <p className="text-error small">{error}</p>}
-        {refreshPending && (
-          <p className="text-warning small" style={{ marginTop: -4 }}>
-            Refresh pending — the account updates its own data next time it’s active in AdsPower (a post or
-            warm-up session). No crawler is dispatched, so nothing correlates the accounts.
-          </p>
-        )}
+        <p className="text-warning small" style={{ marginTop: -4 }}>
+          Automatic profile visits are turned off (6 Dec 2026): the agent no longer opens the account&rsquo;s
+          profile to read its karma, because the quick visit looked automated and the numbers were wrong. Check
+          karma by hand in AdsPower and type it in on the Autopilot tab (Comment holds).
+        </p>
 
         {!stats ? (
           <div className="card">

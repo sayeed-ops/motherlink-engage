@@ -1,6 +1,10 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-05 · everything below is **in production** (the agent side of **Signed-out accounts are caught** still needs `UPDATE.bat` on the server)_
+_Last updated 2026-12-06 · **Profile visits off** is on the branch only; everything else below is **in production**. Agent parts (profile visits, closing profiles, signed-out accounts, the community check before joining) need `UPDATE.bat` on the server — it was still running the 26 Oct agent on 6 Dec._
+
+## Profile visits off, profiles close after each job (new — needs `UPDATE.bat`)
+- **The agent no longer opens an account's own profile to read its karma** (turned off 6 Dec 2026). It used to end a session every few days with a 2–4 second visit to the profile and a jump back home, sometimes on old.reddit; the numbers it read were wrong. Karma now only comes from what someone types in (Autopilot tab → Comment holds). The account dashboard says so, and its "Update data" button is gone.
+- **Each AdsPower profile closes when its job is done.** Before, every profile the agent had used stayed open until the server slept, up to ten at once, each keeping a logged-in Reddit tab alive. A profile stopped by a "prove you are human" check still stays open for the person to solve it.
 
 ## New brief and knowledge prompts (new)
 - **Reddit → Settings → Copy AI prompt** and **Reddit → Knowledge → Bulk import → Copy AI prompt** now copy the new prompts, word for word. Settings fills in the company you type; Knowledge fills in the project's saved details. Anything not known stays as `[INSERT …]`.
