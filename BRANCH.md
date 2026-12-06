@@ -1,8 +1,8 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-06 · **Profile visits off** is on the branch only; everything else below is **in production**. Agent parts (profile visits, closing profiles, signed-out accounts, the community check before joining) need `UPDATE.bat` on the server — it was still running the 26 Oct agent on 6 Dec._
+_Last updated 2026-12-06 · **Profile visits off** is on the branch only; everything else below is **in production**. Agent parts (profile visits, closing profiles, signed-out accounts, the community check before joining) were installed with `UPDATE.bat` on 6 Dec (the server had still been on the 26 Oct agent)._
 
-## Profile visits off, profiles close after each job, locked accounts caught (new — needs `UPDATE.bat`)
+## Profile visits off, profiles close after each job, locked accounts caught (new — agent updated 6 Dec)
 - **The agent no longer opens an account's own profile to read its karma** (turned off 6 Dec 2026). It used to end a session every few days with a 2–4 second visit to the profile and a jump back home, sometimes on old.reddit; the numbers it read were wrong. Karma now only comes from what someone types in (Autopilot tab → Comment holds). The account dashboard says so, and its "Update data" button is gone.
 - **A locked account is caught.** Reddit's red banner "we've locked your account after detecting some unusual activity… reset your password" now stops the job like a human check: the browser stays open, the account is flagged ("Reddit locked this account") and nothing runs from it until someone resets the password and presses **I've solved it**. Before, the warm-up carried on under the banner.
 - **Each AdsPower profile closes when its job is done.** Before, every profile the agent had used stayed open until the server slept, up to ten at once, each keeping a logged-in Reddit tab alive. A profile stopped by a "prove you are human" check still stays open for the person to solve it.
@@ -18,7 +18,7 @@ _Last updated 2026-12-06 · **Profile visits off** is on the branch only; everyt
 ## Brand replies match the thread's length (new)
 - A reply that names the client is now sized like the other comments in the thread, the same as any reply. It used to be stretched to at least 45 words in threads of short comments.
 
-## Signed-out accounts are caught (new — agent part needs `UPDATE.bat`)
+## Signed-out accounts are caught (new — agent updated 6 Dec)
 - **The agent now stops when an account is signed out of Reddit**, lands on Reddit's login page, or Reddit says it noticed automated or unusual activity ("verify it's you", "log in to continue", a locked account). Before, a warm-up session ran signed out and still counted as done.
 - It is treated like a "prove you are human" check: the job stops, the browser stays open, and nothing runs from that account until someone signs it in and presses **I've solved it** on the account page.
 - **You see it** as a red line at the top of Activity, on the account's card ("Signed out of Reddit — automation stopped…"), and as the banner on the account and its warm-up pages.
