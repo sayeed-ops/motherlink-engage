@@ -1,11 +1,11 @@
 // "Prove you are human" — the one stop the agent never gets past by itself.
 //
 // When Reddit asks an account to prove it is human, the agent halts the job,
-// leaves the browser open on the check and records it on the account as an
+// closes the profile (since 2026-12-06) and records it on the account as an
 // OPEN check (flagHumanCheck in apps/poster-agent/agent-core.mjs). From then
 // on nothing runs from that account — the agent refuses every job for it, and
 // every path in the web app that queues one refuses here first — until a
-// person has solved it in the browser and marked it solved on the account
+// person has solved it (from AdsPower on their own computer) and marked it solved on the account
 // page.
 //
 // PURE — the account page, the routes and the tests all read it.

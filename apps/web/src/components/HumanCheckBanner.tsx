@@ -67,8 +67,8 @@ export default function HumanCheckBanner({
         <p>
           It happened during {KIND_LABEL[check.kind] ?? 'a job'} on {new Date(check.detectedAtMs).toLocaleString()} (
           {check.reason}
-          {check.text ? `: “${check.text}”` : ''}). The job was halted and the account&rsquo;s AdsPower browser was
-          left open on the check. Replies, karma comments and warm-ups for this account are refused until it is
+          {check.text ? `: “${check.text}”` : ''}). The job was halted and the account&rsquo;s AdsPower profile was
+          closed, so it can be opened from AdsPower on your own computer. Replies, karma comments and warm-ups for this account are refused until it is
           marked solved.
         </p>
         <p>

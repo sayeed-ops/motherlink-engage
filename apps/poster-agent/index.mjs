@@ -86,8 +86,10 @@ const STATS_MAX_AGE_MS = Number(process.env.STATS_MAX_AGE_MS || 3 * 24 * 60 * 60
 // logged-in Reddit tab alive in the background, so accounts looked "online" for
 // hours after a short session. The old CLOSE_AFTER variable is ignored on
 // purpose (the server's .env still says 0); only KEEP_PROFILES_OPEN=1 keeps them
-// open, for local debugging. A profile stopped by a human check is NOT closed —
-// that path never reaches stopProfile, so the person finds it open.
+// open, for local debugging. Since 2026-12-06 (evening) a profile stopped by a
+// human check is closed too: the operator fixes checks from their own computer
+// through the AdsPower team account, and a profile still open on the server
+// blocks that.
 const CLOSE_AFTER = String(process.env.KEEP_PROFILES_OPEN || '').trim() !== '1';
 // The cloud server only: shut Windows down once there has been nothing to do for
 // agents/control.idleSleepMinutes (default 5), which on AWS stops the server and
@@ -796,12 +798,14 @@ async function postViaNewReddit({ wsEndpoint, job, allow = null, jc }) {
 // ---- A human check -----------------------------------------------------------
 // Reddit asked the account to prove it is human (reddit/helpers.mjs). The run
 // has already stopped. Here: flag the ACCOUNT, so nothing else runs from it
-// until a person marks it solved; leave the browser OPEN on the check, because
-// that is where the person has to solve it; and fail the job saying exactly
-// that. Never retried, never closed.
+// until a person marks it solved; CLOSE the profile (operator's rule, 2026-12-06:
+// they solve checks from their own computer via the AdsPower team account, which
+// cannot open a profile the server still has open); and fail the job saying
+// exactly that. Never retried.
 async function haltForHumanCheck(jc, job, e) {
   const info = e.humanCheck || {};
-  jc.log(`HUMAN CHECK — job stopped, account flagged, browser left open. ${info.reason || ''} ${info.url || ''}`);
+  jc.log(`HUMAN CHECK — job stopped, account flagged, profile closed. ${info.reason || ''} ${info.url || ''}`);
+  if (CLOSE_AFTER) await stopProfile(job.adsPowerProfileId).catch(() => {});
   await store.flagHumanCheck(job.accountId, {
     reason: String(info.reason || 'verification'),
     text: String(info.text || '').slice(0, 200),
@@ -1702,7 +1706,9 @@ async function shouldSleep(claim, idleSinceMs) {
   lastSleepCheck = sleepDecision({
     ...args,
     waitingDue: args.waitingDue + (taskPending ? 1 : 0),
-    humanCheckOpen: await store.anyHumanCheckOpen(),
+    // An open human check no longer keeps the server awake (operator, 2026-12-06):
+    // the profile is closed and the person fixes it from their own computer.
+    humanCheckOpen: false,
     operatorConnected: await operatorConnected(),
   });
   if (!lastSleepCheck.sleep) log(`staying awake — ${lastSleepCheck.reason}.`);

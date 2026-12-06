@@ -1015,7 +1015,7 @@ export async function dismissBlockingOverlay(page, log = () => {}) {
 // Reddit (or the network in front of it) sometimes asks the browser to prove a
 // person is there: a CAPTCHA, a Cloudflare check, a "verify you are human"
 // page or dialog. The agent must NEVER try to get past one. It stops the job on
-// the spot, leaves the browser open on the check, and flags the account so no
+// the spot, closes the profile, and flags the account so no
 // other job runs from it until a person has dealt with it and said so.
 //
 // Recognised by what such checks are built from, not by one site's markup:
@@ -1029,10 +1029,10 @@ export class HumanCheckError extends Error {
   constructor(info) {
     super(
       info.reason === 'logged out' || info.reason === 'asked to log in'
-        ? `HUMAN CHECK — the profile is signed out of Reddit (${info.reason}). The job was stopped and the browser left open. Sign in by hand, then mark it solved on the account's page.`
+        ? `HUMAN CHECK — the profile is signed out of Reddit (${info.reason}). The job was stopped and the profile closed — open it from AdsPower on your own computer. Sign in by hand, then mark it solved on the account's page.`
         : info.reason === 'Reddit locked the account'
-        ? `HUMAN CHECK — Reddit locked this account and asks for a password reset. The job was stopped and the browser left open. Reset the password by hand, then mark it solved on the account's page.`
-        : `HUMAN CHECK — Reddit asked this account to prove it is human (${info.reason}). The job was stopped and the browser left open on it. Solve it by hand, then mark it solved on the account's page.`,
+        ? `HUMAN CHECK — Reddit locked this account and asks for a password reset. The job was stopped and the profile closed — open it from AdsPower on your own computer. Reset the password by hand, then mark it solved on the account's page.`
+        : `HUMAN CHECK — Reddit asked this account to prove it is human (${info.reason}). The job was stopped and the profile closed — open it from AdsPower on your own computer. Solve it by hand, then mark it solved on the account's page.`,
     );
     this.name = 'HumanCheckError';
     this.humanCheck = info;
