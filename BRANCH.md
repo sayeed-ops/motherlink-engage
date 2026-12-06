@@ -4,6 +4,7 @@ _Last updated 2026-12-06 · everything below is **in production**. Agent parts (
 
 ## Profile visits off, profiles close after each job, locked accounts caught (new — agent updated 6 Dec)
 - **The agent no longer opens an account's own profile to read its karma** (turned off 6 Dec 2026). It used to end a session every few days with a 2–4 second visit to the profile and a jump back home, sometimes on old.reddit; the numbers it read were wrong. Karma now only comes from what someone types in (Autopilot tab → Comment holds). The account dashboard says so, and its "Update data" button is gone.
+- **Profile windows open full size.** The agent maximises each profile's window when a job starts (the same as clicking the maximise button). Before, every profile ran in the same small window. The agent's log notes the window against the profile's screen size, so a mismatch shows.
 - **A locked account is caught.** Reddit's red banner "we've locked your account after detecting some unusual activity… reset your password" now stops the job like a human check: the browser stays open, the account is flagged ("Reddit locked this account") and nothing runs from it until someone resets the password and presses **I've solved it**. Before, the warm-up carried on under the banner.
 - **Each AdsPower profile closes when its job is done.** Before, every profile the agent had used stayed open until the server slept, up to ten at once, each keeping a logged-in Reddit tab alive. A profile stopped by a "prove you are human" check still stays open for the person to solve it.
 
