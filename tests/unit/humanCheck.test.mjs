@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { humanCheckOf, humanCheckRefusal } from '../../apps/web/src/modules/accounts/humanCheck.ts';
+import { humanCheckHeadline, humanCheckOf, humanCheckRefusal } from '../../apps/web/src/modules/accounts/humanCheck.ts';
 import { COMMENT_TYPES, WARMUP_TYPES } from '../../apps/poster-agent/reddit/actions.mjs';
 import { HumanCheckError } from '../../apps/poster-agent/reddit/helpers.mjs';
 
@@ -50,4 +50,8 @@ test('a signed-out profile is stopped and shown as signed out, not as a CAPTCHA'
   assert.match(humanCheckHeadline(humanCheckOf(open)), /Human check/);
   const e = new HumanCheckError({ reason: 'logged out', text: '', url: 'u' });
   assert.match(e.message, /signed out of Reddit.*Sign in by hand/);
+});
+
+test('a locked account gets its own headline', () => {
+  assert.match(humanCheckHeadline({ reason: 'Reddit locked the account', text: '', url: '', jobId: '', kind: 'warmup', status: 'open' }), /locked this account/);
 });

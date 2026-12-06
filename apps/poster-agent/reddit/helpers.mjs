@@ -1030,6 +1030,8 @@ export class HumanCheckError extends Error {
     super(
       info.reason === 'logged out' || info.reason === 'asked to log in'
         ? `HUMAN CHECK — the profile is signed out of Reddit (${info.reason}). The job was stopped and the browser left open. Sign in by hand, then mark it solved on the account's page.`
+        : info.reason === 'Reddit locked the account'
+        ? `HUMAN CHECK — Reddit locked this account and asks for a password reset. The job was stopped and the browser left open. Reset the password by hand, then mark it solved on the account's page.`
         : `HUMAN CHECK — Reddit asked this account to prove it is human (${info.reason}). The job was stopped and the browser left open on it. Solve it by hand, then mark it solved on the account's page.`,
     );
     this.name = 'HumanCheckError';
@@ -1056,6 +1058,8 @@ export function detectHumanCheckInPage() {
   // as WORDS: a dialog, the page title, or the heading of a short page.
   const REDDIT_WORDS =
     /automated (activity|behaviou?r|requests?)|unusual (activity|traffic)|suspicious activity|verify (it'?s|it is) (really )?you|confirm (it'?s|it is) (really )?you|log ?in to continue|sign ?in to continue|log back in|your account (has been|is|was) (locked|suspended|restricted|temporarily locked)|we('ve| have) (detected|noticed) (some )?(unusual|automated|suspicious)/i;
+  const LOCK_WORDS = /(locked|suspended|restricted) your account|your account (has been|is|was) (temporarily )?(locked|suspended|restricted)|account (is )?locked/i;
+  const LOCK_TELL = /reset (your )?password|(unusual|suspicious|automated) activity|for your security/i;
   const url = location.href;
   const host = location.hostname || '';
   const onReddit = /(^|\.)reddit\.com$/i.test(host);
@@ -1105,6 +1109,27 @@ export function detectHumanCheckInPage() {
       const text = (d.textContent || '').trim().replace(/\s+/g, ' ');
       if (text && text.length < 600 && WORDS.test(text) && visible(d)) return { reason: 'verification prompt', url, text: text.slice(0, 160) };
       if (onReddit && text && text.length < 600 && REDDIT_WORDS.test(text) && visible(d)) return { reason: 'Reddit asked to verify the account', url, text: text.slice(0, 160) };
+    }
+    // A LOCK BANNER over a normal feed (seen 2026-12-06): "For your security,
+    // we've locked your account after detecting some unusual activity. To keep
+    // using Reddit, reset your password." It is neither a dialog, the title nor
+    // a heading, so nothing above saw it and the warm-up carried on. Look for
+    // the lock words in a short visible block, and require a second tell (reset
+    // password / unusual or suspicious activity / for your security) in the
+    // same block, so a feed post that merely mentions a lock does not halt.
+    if (onReddit) {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let t = walker.nextNode(), seen = 0; t && seen < 20000; t = walker.nextNode(), seen++) {
+        if (!LOCK_WORDS.test(t.nodeValue || '')) continue;
+        let el = t.parentElement;
+        for (let up = 0; el && up < 5; up++, el = el.parentElement) {
+          const text = (el.textContent || '').trim().replace(/\s+/g, ' ');
+          if (text.length > 500) break;
+          if (LOCK_WORDS.test(text) && LOCK_TELL.test(text) && visible(el)) {
+            return { reason: 'Reddit locked the account', url, text: text.slice(0, 160) };
+          }
+        }
+      }
     }
     for (const n of root.querySelectorAll('*')) if (n.shadowRoot) queue.push(n.shadowRoot);
   }

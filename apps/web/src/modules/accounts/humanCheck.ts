@@ -52,6 +52,7 @@ export function isSignedOutCheck(check: HumanCheck | null): boolean {
 /** One line for a card or a notice. */
 export function humanCheckHeadline(check: HumanCheck): string {
   if (isSignedOutCheck(check)) return 'Signed out of Reddit — automation stopped until someone signs in again.';
+  if (check.reason === 'Reddit locked the account') return 'Reddit locked this account (reset password) — automation stopped until it is done.';
   if (check.reason === 'Reddit asked to verify the account') return 'Reddit asked to verify this account — automation stopped until it is done.';
   return 'Human check — automation stopped until it is solved.';
 }
