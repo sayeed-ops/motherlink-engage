@@ -617,13 +617,42 @@ export async function joinSubreddit(page, step, ctx) {
     // "Attempted" and "joined" are different facts, and only the second one
     // should reach the dashboard — a false membership means the composer skips
     // that community forever and nothing ever says so.
-    const after = await readJoinState(host);
+    //
+    // Reddit often redraws the button after the click, so the handle read
+    // above can be a dead copy, and the change can take several seconds. So:
+    // look again with a FRESH lookup for up to ~10 s, then reload the page once
+    // and read it there. Never click a second time — a misread state is how an
+    // account would unfollow.
+    let after = await readJoinState(host);
+    for (let i = 0; after !== 'joined' && i < 4; i++) {
+      await sleep(rand(1800, 2600));
+      const fresh = await findJoinControl(page, sub);
+      if (fresh) after = await readJoinState(fresh);
+    }
     if (after === 'joined') {
       ctx.log(`join_subreddit: joined r/${sub}.`);
       return { ok: true, joined: true, subreddit: sub, ...check };
     }
-    ctx.log(`join_subreddit: clicked Join on r/${sub} but the button did not confirm — recording as unconfirmed.`);
-    return { ok: true, skipped: true, reason: 'unconfirmed', subreddit: sub };
+    // What was on screen, so an unconfirmed join explains itself.
+    const seen = await page
+      .evaluate(() => {
+        const d = [...document.querySelectorAll('[role="dialog"], dialog[open], faceplate-dialog, shreddit-async-loader [role="dialog"]')]
+          .map((el) => (el.innerText || '').trim())
+          .filter(Boolean)[0];
+        return (d || '').replace(/\s+/g, ' ').slice(0, 200);
+      })
+      .catch(() => '');
+    await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
+    await sleep(rand(2500, 4000));
+    const reloaded = await findJoinControl(page, sub);
+    const afterReload = reloaded ? await readJoinState(reloaded) : 'unknown';
+    if (afterReload === 'joined') {
+      ctx.log(`join_subreddit: joined r/${sub} (confirmed after a reload).`);
+      return { ok: true, joined: true, subreddit: sub, confirmedAfterReload: true, ...check };
+    }
+    const detail = `button read "${after}" after the click, "${afterReload}" after a reload${seen ? `; pop-up: ${seen}` : ''}`;
+    ctx.log(`join_subreddit: clicked Join on r/${sub} but it did not take — ${detail}.`);
+    return { ok: true, skipped: true, reason: 'unconfirmed', subreddit: sub, detail, ...check };
   } catch (e) {
     ctx.log(`join_subreddit: skipped (${e.message}).`);
     return { ok: true, skipped: true, reason: String(e.message || e).slice(0, 120) };

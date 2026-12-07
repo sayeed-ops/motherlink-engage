@@ -121,8 +121,7 @@ export default function CommunityFinder({
         Communities that fit this account as a whole person, not only its niche. Any size is fine to join and browse.
         Comments are off unless you allow them, and a community you allow comments in must pass the check on the
         account&rsquo;s visit: {COMMUNITY_LIMITS.minWeeklyVisitors.toLocaleString()}–
-        {COMMUNITY_LIMITS.maxWeeklyVisitors.toLocaleString()} weekly visitors, fewer than {COMMUNITY_LIMITS.maxModerators + 1}{' '}
-        moderators, and no add-ons.
+        {COMMUNITY_LIMITS.maxWeeklyVisitors.toLocaleString()} weekly visitors. Moderators and add-ons are yours to check by hand.
       </p>
 
       {/* 1. The persona */}
@@ -216,8 +215,8 @@ export default function CommunityFinder({
         <div className="stack" style={{ marginTop: 12 }}>
           <p className="text-dim small" style={{ margin: 0 }}>
             Open any you are unsure of. Before allowing comments in one, check it has under{' '}
-            {COMMUNITY_LIMITS.maxWeeklyVisitors.toLocaleString()} weekly visitors, at most {COMMUNITY_LIMITS.maxModerators}{' '}
-            moderators and no installed apps. The account checks again on its visit and will not join one that fails.
+            {COMMUNITY_LIMITS.maxWeeklyVisitors.toLocaleString()} weekly visitors, and look at its moderators and installed apps
+            yourself. The account reads the visitors again on its visit; only a private or quarantined community is never joined.
           </p>
           {suggestions.map((s, i) => (
             <div key={s.name} className="bordered" style={{ padding: '8px 12px', opacity: s.keep ? 1 : 0.5 }}>

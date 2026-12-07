@@ -59,6 +59,8 @@ const TRACE_FIELDS = [
   'moderators',
   'apps',
   'sample',
+  'detail', // why a join did not take: button state and any pop-up text
+  'confirmedAfterReload',
 ];
 
 function traceOf(result) {

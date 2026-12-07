@@ -1,12 +1,14 @@
 // Is this community safe to join? Read from its own page, on the account's own
 // visit, just before the Join click.
 //
-// Two kinds of "no". HARD: private, quarantined or adult — never joined by any
-// account. SOFT: outside the commenting limits (under 50k and at least 1,000
-// weekly visitors, fewer than 3 moderators, no add-ons such as installed apps or
-// app and bot accounts among the moderators). A soft no never blocks a join
-// (since 2026-12-07); it only keeps the comment scan out of that community.
-// An unreadable page doesn't block a join either; a sample goes back to Engage.
+// Two kinds of "no". HARD: private or quarantined — never joined by any
+// account. Everything else is joined. For COMMENTS only, weekly visitors must
+// be 1,000–50,000 (a soft no: never blocks a join). Moderators and add-ons are
+// still read and recorded but not judged; the operator checks them by hand.
+//
+// Since 2026-12-07 (operator's call): adult / 18+ is NOT a reason to refuse —
+// Reddit puts its "mature content" gate on gambling communities such as r/slots
+// and r/onlinegambling, which are core targets.
 //
 // READ BY VISIBLE TEXT. Reddit's sidebar is custom elements and shadow roots
 // whose markup changes; the words a person reads ("weekly visitors",
@@ -61,13 +63,10 @@ export function judgeCommunity(facts, limits = COMMUNITY_LIMITS) {
   const base = { weeklyVisitors: weekly, moderators: mods ? mods.length : null, apps };
   if (f.private) return { ...base, status: 'rejected', hard: true, reason: 'private community' };
   if (f.quarantined) return { ...base, status: 'rejected', hard: true, reason: 'quarantined' };
-  if (f.adult) return { ...base, status: 'rejected', hard: true, reason: 'adult (NSFW) community' };
-  if (apps.length) return { ...base, status: 'rejected', hard: false, reason: `add-ons installed: ${apps.join(', ')}` };
+  // The visitor range is for COMMENTS only: a soft no, never a reason to skip a join.
   if (weekly === null) return { ...base, status: 'unreadable', hard: false, reason: 'could not read weekly visitors' };
   if (weekly > limits.maxWeeklyVisitors) return { ...base, status: 'rejected', hard: false, reason: `${weekly.toLocaleString('en-US')} weekly visitors (over ${limits.maxWeeklyVisitors.toLocaleString('en-US')})` };
   if (weekly < limits.minWeeklyVisitors) return { ...base, status: 'rejected', hard: false, reason: `${weekly.toLocaleString('en-US')} weekly visitors (under ${limits.minWeeklyVisitors.toLocaleString('en-US')})` };
-  if (mods === null) return { ...base, status: 'unreadable', hard: false, reason: 'could not read the moderators' };
-  if (mods.length > limits.maxModerators) return { ...base, status: 'rejected', hard: false, reason: `${mods.length} moderators (limit ${limits.maxModerators})` };
   return { ...base, status: 'passed', hard: false, reason: '' };
 }
 

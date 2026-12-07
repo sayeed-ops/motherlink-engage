@@ -374,7 +374,7 @@ export default function CommunityPackDialog({ accounts, onClose }: { accounts: P
                 Unticking only affects this apply; use the bin to take a subreddit out of the pack. Each account gets{' '}
                 {KEYWORDS_PER_ACCOUNT} of a subreddit&rsquo;s keywords at random. Comments only happen where the visit check
                 passes ({COMMUNITY_LIMITS.minWeeklyVisitors.toLocaleString()}–{COMMUNITY_LIMITS.maxWeeklyVisitors.toLocaleString()} weekly
-                visitors, at most {COMMUNITY_LIMITS.maxModerators} moderators, no add-ons); bigger ones are still joined and browsed.
+                visitors); bigger ones are still joined and browsed.
               </p>
 
               {rows.map((r, i) => (

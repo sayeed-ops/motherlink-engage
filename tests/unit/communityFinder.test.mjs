@@ -100,14 +100,16 @@ test('the verdict follows the limits', () => {
   assert.equal(judgeCommunity(ok).status, 'passed');
   assert.equal(judgeCommunity({ ...ok, weeklyVisitors: 60000 }).status, 'rejected');
   assert.equal(judgeCommunity({ ...ok, weeklyVisitors: 500 }).status, 'rejected');
-  assert.equal(judgeCommunity({ ...ok, moderators: ['a', 'b', 'c'] }).status, 'rejected');
-  assert.match(judgeCommunity({ ...ok, moderators: ['a', 'automoderator'] }).reason, /add-ons installed: automoderator/);
-  assert.match(judgeCommunity({ ...ok, apps: ['Ban Purge'] }).reason, /Ban Purge/);
+  // Since 2026-12-07 moderators and add-ons are checked by hand, not here.
+  assert.equal(judgeCommunity({ ...ok, moderators: ['a', 'b', 'c'] }).status, 'passed');
+  assert.equal(judgeCommunity({ ...ok, moderators: ['a', 'automoderator'] }).status, 'passed');
+  assert.equal(judgeCommunity({ ...ok, apps: ['Ban Purge'] }).status, 'passed');
+  assert.deepEqual(judgeCommunity({ ...ok, apps: ['Ban Purge'] }).apps, ['Ban Purge']); // still recorded
   assert.equal(judgeCommunity({ ...ok, private: true }).reason, 'private community');
   assert.equal(judgeCommunity({ ...ok, private: true }).hard, true);
   assert.equal(judgeCommunity({ ...ok, weeklyVisitors: 60000 }).hard, false);
   assert.equal(judgeCommunity({ ...ok, weeklyVisitors: null }).status, 'unreadable');
-  assert.equal(judgeCommunity({ ...ok, moderators: null }).status, 'unreadable');
+  assert.equal(judgeCommunity({ ...ok, moderators: null }).status, 'passed');
   assert.equal(COMMUNITY_LIMITS.maxModerators, 2);
 });
 
@@ -135,5 +137,7 @@ test('only a hard no blocks a join; the commenting limits never do', () => {
   const unreadable = judgeCommunity({ weeklyVisitors: null, moderators: null, apps: [] });
   assert.equal(blocksJoin(unreadable, false), false);
   assert.equal(blocksJoin(unreadable, true), false);
-  assert.equal(blocksJoin(judgeCommunity({ weeklyVisitors: 5000, moderators: [], apps: [], adult: true }), false), true);
+  // Adult / 18+ (Reddit's gate on gambling communities) is not a reason since 2026-12-07.
+  assert.equal(blocksJoin(judgeCommunity({ weeklyVisitors: 5000, moderators: [], apps: [], adult: true }), false), false);
+  assert.equal(blocksJoin(judgeCommunity({ weeklyVisitors: 5000, moderators: [], apps: [], private: true }), false), true);
 });

@@ -14,7 +14,8 @@ import { normalizeKeywordList, normalizeSubredditList } from './subreddits';
 export const COMMUNITY_LIMITS = {
   maxWeeklyVisitors: 50_000,
   minWeeklyVisitors: 1_000,
-  /** Fewer than 3. */
+  /** Shown for reference only: since 2026-12-07 moderators and add-ons are
+   *  checked by hand, not by the visit check. */
   maxModerators: 2,
 } as const;
 
@@ -45,7 +46,7 @@ export interface CommunitySuggestion {
  *  touches it. */
 export interface CommunityCheck {
   status: 'pending' | 'passed' | 'rejected';
-  /** Private, quarantined or adult: never joined. A rejection that is not hard
+  /** Private or quarantined (adult before 2026-12-07): never joined. A rejection that is not hard
    *  only rules the community out for comments. */
   hard: boolean;
   reason: string;
@@ -176,7 +177,7 @@ function checksWhere(checks: unknown, test: (c: CommunityCheck) => boolean): Set
   return out;
 }
 
-/** Private, quarantined or adult: never browsed, joined or commented in. */
+/** Private or quarantined: never browsed, joined or commented in. */
 export function blockedCommunities(checks: unknown): Set<string> {
   return checksWhere(checks, (c) => c.status === 'rejected' && c.hard);
 }

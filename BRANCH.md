@@ -1,6 +1,13 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-07 · everything below is **in production**. Agent parts (profile visits, closing profiles, signed-out accounts, the community check before joining) were installed with `UPDATE.bat` on 6 Dec (the server had still been on the 26 Oct agent)._
+_Last updated 2026-12-07 · everything below is **in production** except the newest section and the analysis fix of `164f7e3`. Agent parts (profile visits, closing profiles, signed-out accounts, the community check before joining) were installed with `UPDATE.bat` on 6 Dec (the server had still been on the 26 Oct agent)._
+
+## Community check: only private and quarantined are refused; failed joins in one list (new — 7 Dec, NOT in production yet, needs `UPDATE.bat`)
+- **18+ communities are joined.** r/slots and r/onlinegambling were refused as "adult (NSFW)": Reddit puts its 18+ gate on gambling communities. That rule is gone. Only private and quarantined communities are never joined.
+- **Moderators and add-ons are no longer judged** (you check them by hand). They are still read and shown. Visitor numbers never block a join; for autopilot comments a community must still have 1,000–50,000 weekly visitors.
+- 9 saved verdicts from the old rules (r/slots, r/onlinegambling, r/football, r/GunnersatGames, r/somerville) were reset to "not checked yet", so those communities are joined and commented in again.
+- **A Join that does not take is looked at properly.** The agent re-finds the button for up to ~10 s, then reloads the page once to check. If it still did not join, it records what it saw (the button, any pop-up), so the reason shows up.
+- **Accounts → Reddit: "Joins that did not happen — last 7 days".** Every failed join across all accounts in one list, with the reason in plain words and a link to the account. Ones joined later are hidden (button to show them).
 
 ## Autopilot comments actually get written (new — 7 Dec)
 - Most comment slots used to end with "nothing": the search only had 30 seconds and opened one thread at a time, so it read 2–4 threads, and it wanted at least 2 good drafts. Now it opens 3 threads at a time, writes for 2 at a time, posts if 1 good thread is found (every check still applies), and may run up to 120 seconds (was 60). Test runs on Wasim 9, Wasim.2 and Wasim 7 each produced a comment in 30–43 s.
@@ -9,7 +16,7 @@ _Last updated 2026-12-07 · everything below is **in production**. Agent parts (
 
 ## Checks close the profile, joins ignore the commenting rules, one target per join session (new — agent updated 7 Dec)
 - **A check stop closes the profile.** When the agent hits a lock, a "prove you are human" check or a sign-out, it stops, flags the account and now closes that AdsPower profile, so it can be opened from AdsPower on your own computer (team account) to fix it. An open check no longer keeps the server awake; it sleeps 5 minutes after its last task as usual.
-- **The commenting rules never block a join.** Too many moderators, mod add-ons or visitor numbers outside the range no longer stop a join; only private, quarantined and NSFW communities are refused. Communities that fail those rules are still left out of autopilot comments. (r/GunnersatGames was being skipped for its 8 moderators and add-ons.)
+- **The commenting rules never block a join.** Too many moderators, mod add-ons or visitor numbers outside the range no longer stop a join; only private, quarantined and (until the section above) NSFW communities are refused. Communities that fail those rules are still left out of autopilot comments. (r/GunnersatGames was being skipped for its 8 moderators and add-ons.)
 - **Each join session of a day joins something different.** The day is planned in one go, so two or three join sessions all got the same community and the later ones found it already joined. Each now gets its own.
 
 ## Account comments can be edited, and AdsPower follows (new — agent updated 6 Dec)
