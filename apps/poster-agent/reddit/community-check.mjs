@@ -4,10 +4,9 @@
 // Two kinds of "no". HARD: private, quarantined or adult — never joined by any
 // account. SOFT: outside the commenting limits (under 50k and at least 1,000
 // weekly visitors, fewer than 3 moderators, no add-ons such as installed apps or
-// app and bot accounts among the moderators). A soft no only matters where the
-// account will comment: a big community is fine to join and browse quietly.
-// For a community the account will comment in, anything unreadable is not a
-// pass either: no join, and a sample of the page goes back to Engage.
+// app and bot accounts among the moderators). A soft no never blocks a join
+// (since 2026-12-07); it only keeps the comment scan out of that community.
+// An unreadable page doesn't block a join either; a sample goes back to Engage.
 //
 // READ BY VISIBLE TEXT. Reddit's sidebar is custom elements and shadow roots
 // whose markup changes; the words a person reads ("weekly visitors",
@@ -154,9 +153,13 @@ export async function readCommunityFacts(page) {
     .catch((e) => ({ weeklyVisitors: null, moderators: null, apps: [], sample: `read failed: ${e.message}`.slice(0, 190) }));
 }
 
-/** A hard no always blocks; anything short of a pass blocks a community the
- *  account will comment in. */
+/** Only a hard no (private, quarantined, adult) blocks a join. Since
+ *  2026-12-07 the commenting limits never block one — not even for a community
+ *  the account will comment in (operator: "ignore those rules, should join
+ *  anyway", after r/GunnersatGames was skipped for its add-ons). The verdict
+ *  is still recorded, so the comment scan keeps skipping a soft-rejected
+ *  community. `strict` is kept for callers; it no longer changes the answer. */
+// eslint-disable-next-line no-unused-vars
 export function blocksJoin(verdict, strict) {
-  if (verdict.hard) return true;
-  return strict && verdict.status !== 'passed';
+  return verdict.hard === true;
 }

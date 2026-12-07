@@ -128,12 +128,12 @@ test('a big community is still joined quietly; a blocked one never is', async ()
   assert.deepEqual(joinTargetsOf(account).sort(), ['coffee', 'pourover']);
 });
 
-test('the commenting limits block a join only where the account will comment', () => {
+test('only a hard no blocks a join; the commenting limits never do', () => {
   const big = judgeCommunity({ weeklyVisitors: 900000, moderators: ['a'], apps: [] });
   assert.equal(blocksJoin(big, false), false);
-  assert.equal(blocksJoin(big, true), true);
+  assert.equal(blocksJoin(big, true), false); // since 2026-12-07 a soft no never blocks a join
   const unreadable = judgeCommunity({ weeklyVisitors: null, moderators: null, apps: [] });
   assert.equal(blocksJoin(unreadable, false), false);
-  assert.equal(blocksJoin(unreadable, true), true);
+  assert.equal(blocksJoin(unreadable, true), false);
   assert.equal(blocksJoin(judgeCommunity({ weeklyVisitors: 5000, moderators: [], apps: [], adult: true }), false), true);
 });
