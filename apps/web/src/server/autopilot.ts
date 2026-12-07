@@ -183,6 +183,9 @@ export async function planAccount(
   // earlier today counts as "the last sessions" for the next one.
   const recent = await recentSessionLengths(accountId, settings.shortStreakMax);
   const sessions: { atMs: number; kind: PlannedKind; jobId: string; estimatedSec?: number; rerolled?: boolean; error?: string }[] = [];
+  // Each follow session of the day joins something different: targets an
+  // earlier session already took are passed on as excluded.
+  const plannedJoins: string[] = [];
   for (const s of plan.sessions) {
     const longer = needsLongerSession(recent, settings);
     const base = {
@@ -192,7 +195,8 @@ export async function planAccount(
       createdByName: 'Autopilot',
       ...(longer ? { minEstimatedSec: settings.shortSessionMinutes * 60 } : {}),
     };
-    let queued = await queueWarmupSession(accountId, account, { ...base, kind: s.kind });
+    let queued = await queueWarmupSession(accountId, account, { ...base, kind: s.kind, excludeJoins: plannedJoins });
+    if (queued.ok) plannedJoins.push(...queued.session.joinsPlanned);
     // A joining session that cannot be composed (nothing reachable to join)
     // becomes a plain browse rather than a gap in the day.
     if (!queued.ok && s.kind === 'follow') queued = await queueWarmupSession(accountId, account, { ...base, kind: 'browse' });

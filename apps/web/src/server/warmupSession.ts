@@ -45,6 +45,11 @@ export interface SessionRequest {
   follow?: unknown;
   /** Not claimable before this instant (the autopilot plans a day ahead). */
   notBeforeMs?: number;
+  /** Communities an earlier session of the same day already plans to join.
+   *  The autopilot plans the whole day at once, before any session has run, so
+   *  without this every follow session that day got the same target and the
+   *  later ones found it "already joined" (seen 2026-12-04..07). */
+  excludeJoins?: string[];
   /** Queued by the autopilot rather than by a person. */
   autopilot?: boolean;
   /** Re-roll (fresh seeds, up to MAX_REROLLS) until the session is estimated at
@@ -67,8 +72,8 @@ function usableCommunities(account: Record<string, unknown>) {
 
 /** Follow-tagged communities the account does not follow yet. With `priority`,
  *  only the priority ones while any are left (see preferPriority). */
-export function joinTargetsOf(account: Record<string, unknown>, priority: string[] = []): string[] {
-  const followed = new Set(joinedCommunities(account));
+export function joinTargetsOf(account: Record<string, unknown>, priority: string[] = [], exclude: Set<string> = new Set()): string[] {
+  const followed = new Set([...joinedCommunities(account), ...exclude]);
   return preferPriority(communitiesForRole(usableCommunities(account), 'follow').filter((s) => !followed.has(s)), priority);
 }
 
@@ -100,7 +105,8 @@ export async function queueWarmupSession(
     : tagged.length
       ? tagged
       : normalizeSubredditList(account.warmupSubreddits);
-  const joinTargets = joinTargetsOf(account, await getPriorityCommunities());
+  const excluded = new Set(normalizeSubredditList(req.excludeJoins ?? []));
+  const joinTargets = joinTargetsOf(account, await getPriorityCommunities(), excluded);
   const keywords = normalizeKeywordList(account.warmupKeywords);
 
   const composed = {
