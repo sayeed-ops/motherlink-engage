@@ -9,7 +9,11 @@ import type {
   RedditPost,
 } from './types';
 
-export const ANALYSIS_PROMPT_VERSION = 'v3';
+export const ANALYSIS_PROMPT_VERSION = 'v4';
+// v4 (2026-12-07): mentionRecommendation "soft" now also covers a post about a
+// game type, mechanic or provider where one of the company's own products is a
+// fair comparison. The v3 line was, verbatim:
+//   - mentionRecommendation: "yes" only when the company is directly the answer; "soft" when a natural reference fits; "no" when brand mention would feel forced. SKIP posts: always "no".
 // v3: the system message can now carry the team's own drafting instructions
 // (modules/drafting/instructions.ts) after the built-in rules. A draft also
 // records WHICH instructions it was written under, so v2 and v3 drafts are not
@@ -55,7 +59,7 @@ OUTPUT FIELDS
 - reason: 1-2 sentences justifying the decision.
 - relevantSourceIds: subset of provided source IDs (verbatim string IDs).
 - riskLevel: "low" | "medium" | "high". HIGH when: legal/medical/financial advice territory, brigading bait, highly controversial subject, or risk of looking spammy.
-- mentionRecommendation: "yes" only when the company is directly the answer; "soft" when a natural reference fits; "no" when brand mention would feel forced. SKIP posts: always "no".
+- mentionRecommendation: "yes" only when the company is directly the answer; "soft" when a natural reference fits — including when the post discusses a game type, mechanic or provider where one of the company's own products is a fair comparison; "no" when brand mention would feel forced. SKIP posts: always "no".
 - suggestedAngle: 1-2 sentences on what the reply should focus on. REQUIRED for REPLY and MAYBE. Empty string for SKIP.
 - growthScore: integer 1-100 per the GROWTH SCORING rubric above.
 - growthAngle: 1 sentence on the helpful, brand-free angle a value reply should take. Empty string when growthScore is low (under 40).

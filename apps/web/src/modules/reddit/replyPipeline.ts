@@ -207,6 +207,10 @@ Rules for the refined angle:
 - Whether the company is named is already decided and is not yours to change. Do not add a company mention to the angle and do not remove one.
 - Never suggest a tone, a length or a format. Describe only WHAT to say.
 
+Then answer two checks about the company mention. They change nothing in the reply. They are notes for the person reviewing it.
+4. MENTION FIT — only when the mention recommendation is "yes" or "soft": answer "forced" if neither the knowledge sources nor the thread give a specific, true point about the company that answers what this poster wants; otherwise "fits".
+5. BRAND OPENING — only when the mention recommendation is "no": if a comment asks about or names the company or one of its products, quote that product and say in one sentence why it is an opening; otherwise leave it empty.
+
 Output STRICT JSON matching the schema in the user message. No prose, no markdown.`;
 
 export const REFINE_SCHEMA = {
@@ -215,6 +219,8 @@ export const REFINE_SCHEMA = {
   refinedAngle: 'one or two sentences: the specific point the reply should make',
   changed: 'boolean — false when the refined angle is the original angle',
   note: 'one sentence on what in the thread led to the change. Empty string when changed is false.',
+  mentionFit: '"fits" | "forced" | "" — empty when the mention recommendation is "no"',
+  brandOpening: 'one sentence naming the product a comment raises, or empty string',
 } as const;
 
 export function buildRefinePrompt(
@@ -241,6 +247,7 @@ export function buildRefinePrompt(
     renderComments(comments, 10, 600),
     '',
     `ORIGINAL ANGLE: ${analysisAngle(analysis) || '(none given — derive one from the post and the knowledge)'}`,
+    `MENTION RECOMMENDATION: ${analysis.mentionRecommendation}`,
     '',
     'Respond with JSON exactly matching this schema:',
     JSON.stringify(REFINE_SCHEMA, null, 2),
@@ -256,6 +263,12 @@ export interface Refinement {
   angle: string;
   changed: boolean;
   note: string;
+  /** Reviewer note only — never changes the reply. 'forced' when no source or
+   *  comment gives a true company point for a yes/soft mention. */
+  mentionFit: 'fits' | 'forced' | '';
+  /** Reviewer note only: a comment raises the company or a product of theirs on
+   *  a no-mention reply. Empty when none. */
+  brandOpening: string;
 }
 
 const asString = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
@@ -278,7 +291,29 @@ export function parseRefinement(raw: unknown, original: string): Refinement {
     angle: changed ? angle : original || angle,
     changed,
     note: changed ? asString(o.note) : '',
+    mentionFit: o.mentionFit === 'fits' || o.mentionFit === 'forced' ? o.mentionFit : '',
+    brandOpening: asString(o.brandOpening),
   };
+}
+
+/** The name a reviewer knows the company by: the website's label ("Stake" for
+ *  stake.com), since a project name may carry a campaign label. */
+function displayName(project: Pick<RedditProject, 'name' | 'websiteUrl'>): string {
+  const label = (project.websiteUrl ?? '').trim().replace(/^[a-z]+:\/\//i, '').replace(/^www\./i, '').split(/[./?#]/)[0];
+  return label ? label.charAt(0).toUpperCase() + label.slice(1) : project.name;
+}
+
+/** The two mention notes, as lines for the draft's "Check:" row. They are
+ *  notes for the reviewer and never change the reply. */
+function mentionNotes(refinement: Refinement, mention: Mention, companyName: string): string[] {
+  const notes: string[] = [];
+  if (mention !== 'no' && refinement.mentionFit === 'forced') {
+    notes.push(`The ${companyName} mention feels forced here — nothing in the knowledge base speaks to what this poster asked.`);
+  }
+  if (mention === 'no' && refinement.brandOpening) {
+    notes.push(`Comments open a brand angle — ${refinement.brandOpening} Redraft as a brand reply?`);
+  }
+  return notes;
 }
 
 // ---------------------------------------------------------------------------
@@ -617,15 +652,20 @@ export async function draftProjectReply(deps: ReplyDeps, input: ReplyInput): Pro
   const room = measureRoom(post, comments);
 
   // --- 1. the angle, sharpened against the thread ---------------------------
-  // With no comments there is nothing to sharpen it against, and the call would
-  // be paid for to return the angle it was given.
-  const refinement = comments.length
+  // With no comments there is nothing to sharpen the angle against. The call
+  // still runs for a yes/soft draft, because it also judges whether the company
+  // mention is forced — but the angle it returns is then ignored.
+  const runRefine = comments.length > 0 || mention !== 'no';
+  const refined = runRefine
     ? parseRefinement(
         // Low temperature: a judgement that varies run to run is not one.
         await deps.ask({ ...buildRefinePrompt(project, sources, post, comments, analysis), temperature: 0.2, maxTokens: 500 }),
         original,
       )
     : parseRefinement(null, original);
+  const refinement: Refinement = comments.length
+    ? refined
+    : { ...parseRefinement(null, original), mentionFit: refined.mentionFit, brandOpening: '' };
 
   // --- 2. three attempts -----------------------------------------------------
   const written = parseCandidates(
@@ -689,7 +729,7 @@ export async function draftProjectReply(deps: ReplyDeps, input: ReplyInput): Pro
     posterWant: refinement.posterWant,
     delivered: refinement.delivered,
     room: roomFacts,
-    flags: pick.check.soft,
+    flags: [...pick.check.soft, ...mentionNotes(refinement, mention, displayName(project))],
     pickReason,
     rejected,
     threadRead: !!thread,
