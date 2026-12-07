@@ -51,7 +51,7 @@ import { heldSubreddits } from './commentHolds';
 // plus the autopilot's one-account-per-thread check. The other threads are
 // filed as skipped records, so no scan reads them again.
 //
-// TIME. This runs inside the 5-minute wake-check, which Vercel cuts off at 60 s.
+// TIME. This runs inside the 5-minute wake-check, cut off at 120 s (maxDuration; 60 s until 2026-12-07).
 // A trial run took ~55 s, so the run is budgeted: no new Crawlzo read after
 // READ_UNTIL_MS, no new thread written after WRITE_UNTIL_MS, and the pick works
 // with what is ready. A run cut off anyway leaves its slot "running" and the
@@ -61,10 +61,11 @@ export const WANT_THREADS = 5;
 const MAX_READS = 15;
 /** Thread reads in flight at once. */
 const READ_LANES = 3;
-const READ_UNTIL_MS = 30_000;
-// 32 s, not 42: with more threads read (2026-12-07) a thread started late
-// pushed a dry run to 77 s, past Vercel's 60 s cut-off.
-const WRITE_UNTIL_MS = 32_000;
+// The wake-check may run 120 s since 2026-12-07 (was 60): reading may go on
+// to 60 s and a new thread may be started up to 75 s, which leaves the pick,
+// filing and the rest of the 5-minute check comfortably inside the limit.
+const READ_UNTIL_MS = 60_000;
+const WRITE_UNTIL_MS = 75_000;
 /** Threads written at once. */
 const WRITE_LANES = 2;
 /** One good thread is enough (operator, 2026-12-07; was 2): the pick still

@@ -18,7 +18,8 @@ import { reconcileFromInventory, refreshStaleProxies } from '@/server/proxyPool'
 // AGENT_WAKE_CHECK_SECRET in the x-wake-secret header instead.
 
 // The autopilot may run one comment scan in here (see runDueComments).
-export const maxDuration = 60;
+// 120 s since 2026-12-07 (operator: a longer comment search is fine); was 60.
+export const maxDuration = 120;
 
 const LEAD_MS = 6 * 60_000; // about a boot's worth, so a scheduled task starts on time
 
