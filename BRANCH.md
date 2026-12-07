@@ -2,6 +2,11 @@
 
 _Last updated 2026-12-07 · everything below is **in production**. Agent parts (profile visits, closing profiles, signed-out accounts, the community check before joining) were installed with `UPDATE.bat` on 6 Dec (the server had still been on the 26 Oct agent)._
 
+## Autopilot comments actually get written (new — 7 Dec)
+- Most comment slots used to end with "nothing": the search only had 30 seconds and opened one thread at a time, so it read 2–4 threads, and it wanted at least 2 good drafts. Now it opens 3 threads at a time, writes for 2 at a time, posts if 1 good thread is found (every check still applies), and may run up to 120 seconds (was 60). Test runs on Wasim 9, Wasim.2 and Wasim 7 each produced a comment in 30–43 s.
+- A slot that finds nothing, or fails, gets **one more try 1–3 hours later**, the same day. Activity shows it as a second comment slot.
+- Costs more Crawlzo reads per slot (up to 15, was 2–4).
+
 ## Checks close the profile, joins ignore the commenting rules, one target per join session (new — agent updated 7 Dec)
 - **A check stop closes the profile.** When the agent hits a lock, a "prove you are human" check or a sign-out, it stops, flags the account and now closes that AdsPower profile, so it can be opened from AdsPower on your own computer (team account) to fix it. An open check no longer keeps the server awake; it sleeps 5 minutes after its last task as usual.
 - **The commenting rules never block a join.** Too many moderators, mod add-ons or visitor numbers outside the range no longer stop a join; only private, quarantined and NSFW communities are refused. Communities that fail those rules are still left out of autopilot comments. (r/GunnersatGames was being skipped for its 8 moderators and add-ons.)
