@@ -250,10 +250,30 @@ export interface CommentSlot {
   draftId?: string;
   jobId?: string;
   startedAt?: number;
+  /** Set on the one retry of a slot that found nothing: the first slot's atMs. */
+  retryOf?: number;
 }
 
 /** A slot left "running" this long was cut off mid-scan (the function timed out). */
 const SLOT_STALE_MS = 10 * 60_000;
+
+/** A slot that ended with nothing (or failed) gets ONE more try this much later,
+ *  with fresh posts, if that is still the same local day (operator, 2026-12-07:
+ *  most slots ended empty and the day's comment was simply lost). */
+const RETRY_MIN_MS = 60 * 60_000;
+const RETRY_MAX_MS = 3 * 60 * 60_000;
+
+async function addRetrySlot(accountId: string, failed: CommentSlot, tz: string, planDate: string | undefined, nowMs: number): Promise<void> {
+  if (failed.retryOf != null) return; // a retry is never retried
+  const atMs = nowMs + RETRY_MIN_MS + Math.floor(Math.random() * (RETRY_MAX_MS - RETRY_MIN_MS));
+  if (!planDate || localDate(tz, atMs) !== planDate) return;
+  const ref = adminDb().collection('accounts').doc(accountId);
+  await adminDb().runTransaction(async (tx) => {
+    const comments = ((await tx.get(ref)).get('autopilot.lastPlan.comments') as CommentSlot[] | undefined) ?? [];
+    if (comments.some((c) => c.retryOf === failed.atMs)) return;
+    tx.update(ref, { 'autopilot.lastPlan.comments': [...comments, { atMs, status: 'planned', retryOf: failed.atMs, detail: 'Another try: the earlier one found nothing.' }] });
+  });
+}
 
 /** Slot outcomes that end without a comment record or a job ("nothing"
  *  included: a run that found no thread worth a comment is still a run). Each is also kept
@@ -330,7 +350,9 @@ export async function runDueComments(settings: AutopilotSettings, nowMs = Date.n
     for (const slot of slots) {
       // A scan cut off by the time limit: record it rather than leave it spinning.
       if (slot.status === 'running' && nowMs - (slot.startedAt ?? 0) > SLOT_STALE_MS) {
-        await setSlot(d.id, slot.atMs, { status: 'error', detail: 'The scan was cut off before it finished.' }, (c) => c.status === 'running');
+        if (await setSlot(d.id, slot.atMs, { status: 'error', detail: 'The scan was cut off before it finished.' }, (c) => c.status === 'running')) {
+          await addRetrySlot(d.id, slot, plan?.timezone || timezoneOf(account, settings), plan?.date, nowMs).catch(() => {});
+        }
         continue;
       }
       if (slot.status !== 'planned' || slot.atMs > nowMs) continue;
@@ -365,9 +387,11 @@ export async function runDueComments(settings: AutopilotSettings, nowMs = Date.n
           ...(run.jobId ? { jobId: run.jobId } : {}),
         };
         await setSlot(d.id, slot.atMs, patch);
+        if (run.status === 'nothing') await addRetrySlot(d.id, slot, tz, plan?.date, nowMs).catch(() => {});
         results.push({ accountId: d.id, label, outcome: patch.status === 'queued' ? 'planned' : 'not-due', detail: `comment: ${patch.status}${patch.detail ? ` — ${patch.detail}` : ''}` });
       } catch (e) {
         await setSlot(d.id, slot.atMs, { status: 'error', detail: String((e as Error).message || e).slice(0, 200) });
+        await addRetrySlot(d.id, slot, tz, plan?.date, nowMs).catch(() => {});
         results.push({ accountId: d.id, label, outcome: 'error', detail: `comment: ${(e as Error).message}` });
       }
     }

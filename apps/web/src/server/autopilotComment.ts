@@ -36,10 +36,10 @@ import { heldSubreddits } from './commentHolds';
 //
 //   reader lane — every Comment community's feed at once (residential proxy,
 //     free, not Crawlzo); free filters (age window, seen before, another of our
-//     accounts already in it); then Crawlzo reads STRICTLY ONE AT A TIME until
+//     accounts already in it); then Crawlzo reads THREE AT A TIME (one until 2026-12-07) until
 //     WANT_THREADS threads pass every thread check — different communities
 //     first, then more from the same ones if that runs out.
-//   writer lane — the AI on one thread at a time, starting as soon as the reader
+//   writer lanes — the AI on two threads at a time (one until 2026-12-07), starting as soon as the reader
 //     hands one over, while the reader fetches the next: the gap, three
 //     versions, the free checks. No per-thread critic.
 //   final pick — one AI call sees every surviving version, each with its own
@@ -59,10 +59,17 @@ import { heldSubreddits } from './commentHolds';
 
 export const WANT_THREADS = 5;
 const MAX_READS = 15;
+/** Thread reads in flight at once. */
+const READ_LANES = 3;
 const READ_UNTIL_MS = 30_000;
-const WRITE_UNTIL_MS = 42_000;
-/** A pick needs a choice to make. */
-const MIN_OPTIONS = 2;
+// 32 s, not 42: with more threads read (2026-12-07) a thread started late
+// pushed a dry run to 77 s, past Vercel's 60 s cut-off.
+const WRITE_UNTIL_MS = 32_000;
+/** Threads written at once. */
+const WRITE_LANES = 2;
+/** One good thread is enough (operator, 2026-12-07; was 2): the pick still
+ *  chooses among its versions and every check still applies. */
+const MIN_OPTIONS = 1;
 
 const AUTOPILOT_ACTOR = { uid: 'autopilot', mayUseSharedKeys: true };
 
@@ -156,10 +163,15 @@ export async function runAutopilotComment(
   // ---- lane 1: the reader ----
   const queue: ThreadSnapshot[] = [];
   let readerDone = false;
-  let wake: (() => void) | null = null;
+  let waiters: (() => void)[] = [];
+  const wakeAll = () => {
+    const w = waiters;
+    waiters = [];
+    w.forEach((f) => f());
+  };
   const handOver = (t: ThreadSnapshot) => {
     queue.push(t);
-    wake?.();
+    wakeAll();
   };
 
   async function readerLane() {
@@ -195,36 +207,51 @@ export async function runAutopilotComment(
       // that already gave one — so an account with one or two communities can
       // still reach MIN_OPTIONS instead of ending "nothing" every time.
       const used = new Set<string>();
+      const busy = new Set<string>(); // communities with a read in flight (spread pass)
       const tried = new Set<string>();
       let accepted = 0;
-      for (const { c, id, spread } of [...order.map((o) => ({ ...o, spread: true })), ...order.map((o) => ({ ...o, spread: false }))]) {
-        if (accepted >= WANT_THREADS || crawlzoReads >= MAX_READS || elapsed() > READ_UNTIL_MS) break;
-        if (tried.has(id)) continue;
-        if (spread && used.has(c.subreddit)) continue;
-        tried.add(id);
-        // Free: another of our accounts already in this thread?
-        const same = await adminDb().collection('jobs').where('redditPostId', '==', id.replace(/^t3_/i, '')).get();
-        if (same.docs.some((d) => d.get('accountId') !== accountId && !['failed', 'cancelled'].includes(String(d.get('status'))))) continue;
-        crawlzoReads += 1;
-        let thread: ThreadSnapshot | null;
-        try {
-          thread = await reader.getThread(id);
-        } catch (e) {
-          // A passing failure skips this thread; a hard one (bad key, no credit)
-          // ends reading — the writer still finishes what it was given.
-          if (e instanceof CrawlzoError && e.retryable) continue;
-          throw e;
+      const candidates = [...order.map((o) => ({ ...o, spread: true })), ...order.map((o) => ({ ...o, spread: false }))];
+      let next = 0;
+      // READ_LANES reads at a time (was strictly one: inside the 30 s budget
+      // that meant only 2–4 threads, and most slots ended "nothing" —
+      // operator, 2026-12-07). A run may read up to READ_LANES - 1 more than
+      // it needs; MAX_READS still caps the credit.
+      const lane = async () => {
+        while (next < candidates.length) {
+          if (accepted >= WANT_THREADS || crawlzoReads >= MAX_READS || elapsed() > READ_UNTIL_MS) return;
+          const { c, id, spread } = candidates[next++];
+          if (tried.has(id)) continue;
+          if (spread && (used.has(c.subreddit) || busy.has(c.subreddit))) continue;
+          tried.add(id);
+          // Free: another of our accounts already in this thread?
+          const same = await adminDb().collection('jobs').where('redditPostId', '==', id.replace(/^t3_/i, '')).get();
+          if (same.docs.some((d) => d.get('accountId') !== accountId && !['failed', 'cancelled'].includes(String(d.get('status'))))) continue;
+          if (accepted >= WANT_THREADS || crawlzoReads >= MAX_READS || elapsed() > READ_UNTIL_MS) return;
+          crawlzoReads += 1;
+          if (spread) busy.add(c.subreddit);
+          let thread: ThreadSnapshot | null;
+          try {
+            thread = await reader.getThread(id);
+          } catch (e) {
+            // A passing failure skips this thread; a hard one (bad key, no credit)
+            // ends reading — the writer still finishes what it was given.
+            if (e instanceof CrawlzoError && e.retryable) continue;
+            throw e;
+          } finally {
+            busy.delete(c.subreddit);
+          }
+          if (!thread) continue;
+          const verdict = judgeCandidate({ post: thread.post, comments: thread.comments, baseline: null, nowMs: Date.now(), limits: c.limits });
+          if (!verdict.ok || accepted >= WANT_THREADS) continue;
+          used.add(c.subreddit);
+          accepted += 1;
+          handOver(thread);
         }
-        if (!thread) continue;
-        const verdict = judgeCandidate({ post: thread.post, comments: thread.comments, baseline: null, nowMs: Date.now(), limits: c.limits });
-        if (!verdict.ok) continue;
-        used.add(c.subreddit);
-        accepted += 1;
-        handOver(thread);
-      }
+      };
+      await Promise.all(Array.from({ length: READ_LANES }, lane));
     } finally {
       readerDone = true;
-      wake?.();
+      wakeAll();
     }
   }
 
@@ -233,8 +260,7 @@ export async function runAutopilotComment(
     for (;;) {
       if (!queue.length) {
         if (readerDone) return;
-        await new Promise<void>((r) => (wake = r));
-        wake = null;
+        await new Promise<void>((r) => waiters.push(r));
         continue;
       }
       const thread = queue.shift() as ThreadSnapshot;
@@ -280,7 +306,7 @@ export async function runAutopilotComment(
     }
   }
 
-  await Promise.all([readerLane(), writerLane()]);
+  await Promise.all([readerLane(), ...Array.from({ length: WRITE_LANES }, writerLane)]);
   if (listErrors.length && listErrors.length >= usable.length) {
     // Not "nothing to say": no community could even be listed. Thrown so the
     // slot is recorded as failed and shows in Activity.
@@ -289,7 +315,7 @@ export async function runAutopilotComment(
   if (options.length < MIN_OPTIONS) {
     return {
       status: 'nothing',
-      detail: `Only ${options.length} thread(s) gave a usable comment — at least ${MIN_OPTIONS} are needed to choose from. ${usable.length} communities, ${listedPosts} recent posts found, ${crawlzoReads} read.`,
+      detail: `No thread gave a usable comment. ${usable.length} communities, ${listedPosts} recent posts found, ${crawlzoReads} read.`,
       stats: stats(),
     };
   }
