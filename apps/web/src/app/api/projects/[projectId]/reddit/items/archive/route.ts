@@ -5,9 +5,10 @@ import { archivePreviousBatch } from '@/modules/reddit/store';
 
 // POST /api/projects/:projectId/reddit/items/archive
 //
-// Called once per Analyse run, after its first post is scored: everything
-// analysed before this run moves to the Archived tab, so Brand and Growth show
-// only the fresh batch. The client names the run's own posts in exceptItemIds;
+// Called after a fetch that brought new posts (since 2026-12-07; it used to be
+// at the start of every Analyse run, which archived half a batch whenever an
+// interrupted run was resumed): everything analysed before moves to the
+// Archived tab. The client names the fetch's own posts in exceptItemIds;
 // favourites and posts with an unposted draft are kept server-side regardless.
 //
 // Gated on items.analyze — it is part of the Analyse run, and it only ever

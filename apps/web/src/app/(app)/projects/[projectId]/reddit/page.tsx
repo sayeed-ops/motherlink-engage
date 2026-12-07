@@ -163,6 +163,10 @@ interface Item {
   drafts: Draft[];
 }
 
+/** Analyse: how often one post is retried when the AI provider is busy, and the first wait (then 2x, 3x). */
+const ANALYSE_RETRIES = 3;
+const ANALYSE_RETRY_WAIT_SEC = 30;
+
 type Filter = 'brand' | 'growth' | 'unanalyzed' | 'all' | 'archived';
 type Sort = 'analysed-new' | 'analysed-old' | 'score' | 'posted-new';
 
@@ -642,6 +646,19 @@ export default function OpportunitiesPage({ params }: { params: Promise<{ projec
       }
     }
 
+    // A new batch landed: the previous batch's analysed posts move to Archived
+    // now, not when Analyse starts (operator, 2026-12-07). Only after a fetch
+    // that brought something new; a failed or empty fetch leaves the board as it
+    // is. Posts in this fetch, favourites and unfinished drafts stay.
+    let archived = 0;
+    if (created > 0 && !fatal) {
+      try {
+        archived = (await apiPost<{ archived: number }>(`/api/projects/${projectId}/reddit/items/archive`, { exceptItemIds: keepItemIds })).archived;
+      } catch {
+        // Best-effort: the fetch stands; the old batch simply stays visible.
+      }
+    }
+
     if (mode === 'search' && searchQuery) {
       setLastSearch({ query: searchQuery, hits: searchHits });
     }
@@ -656,7 +673,8 @@ export default function OpportunitiesPage({ params }: { params: Promise<{ projec
     const notFetched = missed.length
       ? ` Not fetched: ${listSubreddits(missed)} — ${missed.length === 1 ? 'it goes' : 'they go'} first on the next fetch.`
       : '';
-    setProgress(`${created} new post${created === 1 ? '' : 's'}${cleared}.${notFetched}`);
+    const moved = archived ? ` · ${archived} from the previous batch moved to Archived` : '';
+    setProgress(`${created} new post${created === 1 ? '' : 's'}${cleared}${moved}.${notFetched}`);
   }
 
   async function analyzeAll() {
@@ -667,33 +685,43 @@ export default function OpportunitiesPage({ params }: { params: Promise<{ projec
     setBusy('analyze');
     setError(null);
 
-    let archived: number | null = null;
+    // No archiving here (since 2026-12-07): a run stopped by an AI error and
+    // started again used to archive the first part of its own batch. The
+    // previous batch now moves to Archived when a NEW fetch lands (fetchPosts).
     for (let i = 0; i < todo.length; i++) {
       if (stop.current) break;
       setProgress(`${i + 1}/${todo.length}`);
-      try {
-        await apiPost(`/api/projects/${projectId}/reddit/analyze`, { itemId: todo[i].itemId });
-      } catch (err) {
-        setError(err instanceof ApiError ? err.message : 'Analysis failed.');
-        break;
-      }
-      // Once the run has produced something, the previous batch moves to
-      // Archived — so Brand and Growth only ever show this run's posts. Done
-      // after the first success, not before, so a run that fails outright
-      // leaves the board as it was.
-      if (archived === null) {
+      // A busy AI provider (OpenRouter's 429, a 502/503 from upstream, a dropped
+      // connection) is waited out and the SAME post tried again, up to
+      // ANALYSE_RETRIES times, instead of ending the run.
+      let failed: string | null = null;
+      for (let attempt = 0; ; attempt++) {
         try {
-          const r = await apiPost<{ archived: number }>(`/api/projects/${projectId}/reddit/items/archive`, {
-            exceptItemIds: todo.map((t) => t.itemId),
-          });
-          archived = r.archived;
-        } catch {
-          archived = 0; // Best-effort: the analysis itself carries on.
+          await apiPost(`/api/projects/${projectId}/reddit/analyze`, { itemId: todo[i].itemId });
+          failed = null;
+          break;
+        } catch (err) {
+          failed = err instanceof ApiError ? err.message : 'Analysis failed.';
+          const busyProvider =
+            !(err instanceof ApiError) ||
+            [429, 502, 504].includes(err.status) || // 503 is "AI not set up": not worth waiting for
+            /\b429\b|rate.?limit|temporarily|overloaded/i.test(err.message);
+          if (!busyProvider || attempt >= ANALYSE_RETRIES || stop.current) break;
+          const waitSec = ANALYSE_RETRY_WAIT_SEC * (attempt + 1);
+          for (let left = waitSec; left > 0 && !stop.current; left--) {
+            setProgress(`${i + 1}/${todo.length} — the AI is busy, trying again in ${left}s (${attempt + 1}/${ANALYSE_RETRIES})`);
+            await new Promise((r) => setTimeout(r, 1000));
+          }
+          if (stop.current) break;
         }
+      }
+      if (failed) {
+        setError(`${failed} — stopped at ${i + 1}/${todo.length}. Press Analyse again to carry on; what is done stays on the board.`);
+        break;
       }
     }
 
-    setProgress(archived ? `${archived} from earlier runs moved to Archived.` : null);
+    setProgress(null);
     setBusy(null);
     // Analyses stream in live as the loop runs — no reload needed.
   }
