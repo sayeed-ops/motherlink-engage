@@ -501,7 +501,9 @@ export function checkReply(
 
   const terms = companyTerms(ctx.project);
   const named = namesCompany(body, terms);
-  if (claimsAffiliation(body, terms)) hard.push('claims a connection to the company');
+  // A reviewer note, not a discard: the reviewer decides per post whether a
+  // disclosure belongs (some briefs ask for one) or whether to edit it out.
+  if (claimsAffiliation(body, terms)) soft.push('states a connection to the company (a disclosure) — keep it only if this post should disclose');
   if (ctx.mention === 'no' && named) hard.push('names the company in a reply that must not mention it');
   if (ctx.mention === 'yes' && !named) soft.push('does not name the company, though the analysis said to');
 

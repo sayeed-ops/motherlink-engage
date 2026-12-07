@@ -760,14 +760,17 @@ export default function OpportunitiesPage({ params }: { params: Promise<{ projec
       : `${seen} · too few to measure, sized to the post · written to ${p.room.min}–${p.room.max} words`;
   };
 
-  async function draft(item: Item) {
+  /** `withMention`: the reviewer asks for a brand reply on this post, whatever
+   *  the analysis recommended. */
+  async function draft(item: Item, withMention = false) {
     if (!item.analysis) return;
-    setBusy(item.itemId);
+    setBusy(withMention ? `brand:${item.itemId}` : item.itemId);
     setError(null);
     try {
       await apiPost(`/api/projects/${projectId}/reddit/draft`, {
         itemId: item.itemId,
         analysisId: item.analysis.analysisId,
+        ...(withMention ? { withMention: true } : {}),
       });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not draft a reply.');
@@ -1447,6 +1450,17 @@ export default function OpportunitiesPage({ params }: { params: Promise<{ projec
                     disabled={busy === item.itemId}
                   >
                     <PenLine size={13} /> {busy === item.itemId ? 'Writing…' : `Draft ${kind} reply`}
+                  </button>
+                )}
+
+                {a && kind !== 'brand' && active.length === 0 && posted.length === 0 && (
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => draft(item, true)}
+                    disabled={busy === `brand:${item.itemId}`}
+                    title="Write a reply that mentions the company, whatever the analysis recommended. You review it before anything is posted."
+                  >
+                    <PenLine size={13} /> {busy === `brand:${item.itemId}` ? 'Writing…' : 'Draft with brand mention'}
                   </button>
                 )}
 

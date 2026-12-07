@@ -34,11 +34,13 @@ export interface OpportunityFacts {
  * "soft" counts. The recommendation is what the draft was written under, and a
  * soft reply is one we asked to mention the client — whether the model found a
  * natural place for it is a property of that one draft, not of the opportunity.
+ *
+ * The decision does not gate it: a post the analysis scored "skip" still counts
+ * when it recommended a mention. A human reviews every brand reply before it is
+ * posted, so the cost of an extra candidate is one look, not one bad post.
  */
 export function isBrandOpportunity(a: OpportunityFacts): boolean {
-  return (
-    a.decision !== 'skip' && (a.mentionRecommendation === 'yes' || a.mentionRecommendation === 'soft')
-  );
+  return a.mentionRecommendation === 'yes' || a.mentionRecommendation === 'soft';
 }
 
 /** A useful reply that names nobody, good enough to be worth posting. */

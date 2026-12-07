@@ -61,7 +61,14 @@ export const POST = withAuth<Ctx>(async (req: Request, caller: Caller, ctx: Ctx)
   const { projectId } = await ctx.params;
   await requireProjectPermission(caller, projectId, 'drafts.generate');
 
-  const { itemId, analysisId } = await jsonBody<{ itemId?: string; analysisId?: string }>(req);
+  const { itemId, analysisId, withMention } = await jsonBody<{
+    itemId?: string;
+    analysisId?: string;
+    /** The reviewer asked for a brand reply on this post, whatever the
+     *  analysis recommended. A human reviews the draft before anything is
+     *  posted, so the choice is theirs. */
+    withMention?: boolean;
+  }>(req);
   if (!itemId) return badRequest('An itemId is required.');
   if (!analysisId) return badRequest('An analysisId is required.');
 
@@ -90,10 +97,19 @@ export const POST = withAuth<Ctx>(async (req: Request, caller: Caller, ctx: Ctx)
   if (!config) return badRequest('This project has no Reddit configuration yet.');
   if (!item) return badRequest('That post is not in this project.');
 
-  const analysis = {
+  const stored = {
     ...analysisRaw,
     createdAt: (analysisRaw.createdAt as { toDate(): Date } | undefined)?.toDate() ?? new Date(),
   } as unknown as RedditOpportunityAnalysis;
+
+  // "Draft with brand mention": the reviewer's choice overrides the analysis's
+  // mention recommendation for this one draft. "yes" stays "yes"; anything
+  // else becomes "soft". The stored analysis is not changed, and the draft
+  // records that the mention was the reviewer's call.
+  const mentionByReviewer = withMention === true && stored.mentionRecommendation !== 'yes' && stored.mentionRecommendation !== 'soft';
+  const analysis: RedditOpportunityAnalysis = mentionByReviewer
+    ? { ...stored, mentionRecommendation: 'soft' }
+    : stored;
 
   // Eligibility, ported verbatim. Draft for a brand opportunity (the mention
   // fits) OR a growth opportunity (a genuinely useful reply with no mention,
@@ -204,10 +220,13 @@ export const POST = withAuth<Ctx>(async (req: Request, caller: Caller, ctx: Ctx)
     posterWant: outcome.posterWant,
     delivered: outcome.delivered,
     room: outcome.room,
-    flags: outcome.flags,
+    flags: mentionByReviewer
+      ? [...outcome.flags, `Brand mention requested by the reviewer — the analysis recommended "${stored.mentionRecommendation}".`]
+      : outcome.flags,
     pickReason: outcome.pickReason,
     alternates: outcome.alternates,
     rejected: outcome.rejected,
+    mentionByReviewer,
   };
 
   const draftId = await createDraft(projectId, {
