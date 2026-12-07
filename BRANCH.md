@@ -1,8 +1,8 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-07 · everything below is **in production** (main = `e800345`; agent updated with `UPDATE.bat` the same day). Agent parts (profile visits, closing profiles, signed-out accounts, the community check before joining) were installed with `UPDATE.bat` on 6 Dec (the server had still been on the 26 Oct agent)._
+_Last updated 2026-12-07 · everything below is **in production** (main = `c6df787` + this note; agent updated with `UPDATE.bat` the same day). Agent parts (profile visits, closing profiles, signed-out accounts, the community check before joining) were installed with `UPDATE.bat` on 6 Dec (the server had still been on the 26 Oct agent)._
 
-## 18+ posts in gambling communities can be commented on (new — 7 Dec, not in production yet)
+## 18+ posts in gambling communities can be commented on (new — 7 Dec)
 - Autopilot used to skip every post Reddit marks 18+. In communities whose name says gambling (slots, casino, betting, poker, sportsbook…) 18+ posts are now allowed and fetched; anywhere else they are still skipped. No agent update needed.
 
 ## Community check: only private and quarantined are refused; failed joins in one list (new — 7 Dec, agent updated)
