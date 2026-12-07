@@ -137,8 +137,11 @@ test('a soft mention is a BRAND reply', () => {
   assert.equal(isBrandOpportunity(analysis({ mentionRecommendation: 'no' })), false);
 });
 
-test('a skipped post is never a brand reply, whatever the mention says', () => {
-  assert.equal(isBrandOpportunity(analysis({ decision: 'skip', mentionRecommendation: 'yes' })), false);
+test('a skipped post is still a brand reply when the analysis recommends a mention', () => {
+  // A human reviews every brand reply, so the decision no longer gates it.
+  assert.equal(isBrandOpportunity(analysis({ decision: 'skip', mentionRecommendation: 'yes' })), true);
+  assert.equal(isBrandOpportunity(analysis({ decision: 'skip', mentionRecommendation: 'soft' })), true);
+  assert.equal(isBrandOpportunity(analysis({ decision: 'skip', mentionRecommendation: 'no' })), false);
 });
 
 test('growth means the analysis said do NOT name the client', () => {

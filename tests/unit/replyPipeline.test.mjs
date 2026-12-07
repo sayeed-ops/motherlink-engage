@@ -171,7 +171,7 @@ test('naming the company in a growth reply is a hard failure', () => {
   assert.deepEqual(ok.hard, []);
 });
 
-test('claiming to work for the company is a hard failure, at every mention level', () => {
+test('claiming to work for the company is flagged for the reviewer, at every mention level', () => {
   const terms = companyTerms({ name: 'Stake', websiteUrl: 'https://stake.com' });
   // Every one of these came out of the first live drafts.
   for (const lie of [
@@ -198,9 +198,12 @@ test('claiming to work for the company is a hard failure, at every mention level
 
   const project = { ...PROJECT, name: 'Stake', websiteUrl: 'https://stake.com' };
   const room = measureRoom(POST, [], 'yes');
+  // A reviewer note, not a discard: the reviewer decides per post whether a
+  // disclosure belongs. (Naming the company on a "no" reply stays hard.)
   for (const mention of ['yes', 'soft', 'no']) {
     const c = checkReply(`I work with Stake. ${words(40)}`, { mention, project, room });
-    assert.match(c.hard.join(), /claims a connection/);
+    assert.match(c.soft.join(), /states a connection to the company/);
+    assert.doesNotMatch(c.hard.join(), /connection/);
   }
 });
 
