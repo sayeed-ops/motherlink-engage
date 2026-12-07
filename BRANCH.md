@@ -1,6 +1,11 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-06 · everything below is **in production**. Agent parts (profile visits, closing profiles, signed-out accounts, the community check before joining) were installed with `UPDATE.bat` on 6 Dec (the server had still been on the 26 Oct agent)._
+_Last updated 2026-12-07 · everything below is **in production**. Agent parts (profile visits, closing profiles, signed-out accounts, the community check before joining) were installed with `UPDATE.bat` on 6 Dec (the server had still been on the 26 Oct agent)._
+
+## Checks close the profile, joins ignore the commenting rules, one target per join session (new — agent updated 7 Dec)
+- **A check stop closes the profile.** When the agent hits a lock, a "prove you are human" check or a sign-out, it stops, flags the account and now closes that AdsPower profile, so it can be opened from AdsPower on your own computer (team account) to fix it. An open check no longer keeps the server awake; it sleeps 5 minutes after its last task as usual.
+- **The commenting rules never block a join.** Too many moderators, mod add-ons or visitor numbers outside the range no longer stop a join; only private, quarantined and NSFW communities are refused. Communities that fail those rules are still left out of autopilot comments. (r/GunnersatGames was being skipped for its 8 moderators and add-ons.)
+- **Each join session of a day joins something different.** The day is planned in one go, so two or three join sessions all got the same community and the later ones found it already joined. Each now gets its own.
 
 ## Account comments can be edited, and AdsPower follows (new — agent updated 6 Dec)
 - **Accounts → a card → Show comment → Edit comment** (owner only): change the text and Save. It is saved in Engage (encrypted, as before) and the server copies it into the AdsPower profile's remark, so both say the same. The card shows "Updating AdsPower…" until it is done, or why AdsPower refused. Accounts with no comment get **Add comment**. Every edit is in the activity log.
@@ -9,8 +14,8 @@ _Last updated 2026-12-06 · everything below is **in production**. Agent parts (
 ## Profile visits off, profiles close after each job, locked accounts caught (new — agent updated 6 Dec)
 - **The agent no longer opens an account's own profile to read its karma** (turned off 6 Dec 2026). It used to end a session every few days with a 2–4 second visit to the profile and a jump back home, sometimes on old.reddit; the numbers it read were wrong. Karma now only comes from what someone types in (Autopilot tab → Comment holds). The account dashboard says so, and its "Update data" button is gone.
 - **Profile windows open full size.** The agent maximises each profile's window when a job starts (the same as clicking the maximise button). Before, every profile ran in the same small window. The agent's log notes the window against the profile's screen size, so a mismatch shows.
-- **A locked account is caught.** Reddit's red banner "we've locked your account after detecting some unusual activity… reset your password" now stops the job like a human check: the browser stays open, the account is flagged ("Reddit locked this account") and nothing runs from it until someone resets the password and presses **I've solved it**. Before, the warm-up carried on under the banner.
-- **Each AdsPower profile closes when its job is done.** Before, every profile the agent had used stayed open until the server slept, up to ten at once, each keeping a logged-in Reddit tab alive. A profile stopped by a "prove you are human" check still stays open for the person to solve it.
+- **A locked account is caught.** Reddit's red banner "we've locked your account after detecting some unusual activity… reset your password" now stops the job like a human check: the profile is closed (since 7 Dec), the account is flagged ("Reddit locked this account") and nothing runs from it until someone resets the password and presses **I've solved it**. Before, the warm-up carried on under the banner.
+- **Each AdsPower profile closes when its job is done.** Before, every profile the agent had used stayed open until the server slept, up to ten at once, each keeping a logged-in Reddit tab alive. Since 7 Dec this includes profiles stopped by a check.
 
 ## New brief and knowledge prompts (new)
 - **Reddit → Settings → Copy AI prompt** and **Reddit → Knowledge → Bulk import → Copy AI prompt** now copy the new prompts, word for word. Settings fills in the company you type; Knowledge fills in the project's saved details. Anything not known stays as `[INSERT …]`.
