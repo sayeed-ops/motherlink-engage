@@ -9,6 +9,7 @@ import { normalizeApproachPlan, normalizeApproachTrace, normalizeRouteShape } fr
 import { normalizeBrowsePlan, normalizeLeadSkip } from '@/modules/reddit/browseLead';
 import { normalizeWarmupTrace, type WarmupLoopPlan } from '@/modules/reddit/warmupWalk';
 import { normalizeDraft } from '@/modules/forum/reply/drafts';
+import { joinIssuesOf, type JoinIssue } from '@/modules/reddit/joinIssues';
 
 // Account activity — everything the tool did with the accounts, in one list.
 //
@@ -54,6 +55,8 @@ export interface ActivityRow {
   text: string;
   /** Marked "Removed by mods" in Activity (server/commentHolds.ts). */
   modRemoved?: { reason: string; atMs: number } | null;
+  /** Joins this session tried and did not get. Absent on non-session rows. */
+  joinIssues?: JoinIssue[];
 }
 
 const DAY_MS = 86_400_000;
@@ -114,7 +117,12 @@ interface JobSummary {
   failed: number;
   /** null when the job has no trace at all. */
   upvotes: number | null;
+  /** Joins tried and not got (subreddit, reason, detail). */
+  joins: JoinIssue[];
 }
+
+/** Bumped when JobSummary gains a field, so saved summaries are worked out again. */
+const SUMMARY_VERSION = 2;
 
 function summarize(j: Record<string, unknown>): JobSummary {
   const trace = Array.isArray(j.approachTrace) ? (j.approachTrace as { ok?: boolean; upvoted?: boolean }[]) : [];
@@ -124,14 +132,21 @@ function summarize(j: Record<string, unknown>): JobSummary {
     ran: trace.length,
     failed: trace.filter((t) => t?.ok === false).length,
     upvotes: Array.isArray(j.approachTrace) ? trace.filter((t) => t?.upvoted === true).length : null,
+    joins: j.kind === 'warmup' ? joinIssuesOf(j.approachTrace) : [],
   };
 }
 
 function savedSummary(j: Record<string, unknown>): JobSummary | null {
-  const s = j[SUMMARY_FIELD] as (JobSummary & { at?: number }) | undefined;
+  const s = j[SUMMARY_FIELD] as (JobSummary & { at?: number; v?: number }) | undefined;
   const stamp = toMs(j.updatedAt);
-  if (!s || typeof s !== 'object' || !FINISHED.has(String(j.status)) || !stamp || s.at !== stamp) return null;
-  return { planned: Number(s.planned) || 0, ran: Number(s.ran) || 0, failed: Number(s.failed) || 0, upvotes: typeof s.upvotes === 'number' ? s.upvotes : null };
+  if (!s || typeof s !== 'object' || s.v !== SUMMARY_VERSION || !FINISHED.has(String(j.status)) || !stamp || s.at !== stamp) return null;
+  return {
+    planned: Number(s.planned) || 0,
+    ran: Number(s.ran) || 0,
+    failed: Number(s.failed) || 0,
+    upvotes: typeof s.upvotes === 'number' ? s.upvotes : null,
+    joins: Array.isArray(s.joins) ? s.joins : [],
+  };
 }
 
 /** Step counts for these jobs: saved ones as they are, the rest read in full
@@ -146,14 +161,14 @@ async function summariesFor(docs: FirebaseFirestore.QueryDocumentSnapshot[]): Pr
   }
   if (!missing.length) return out;
   const full = await adminDb().getAll(...missing);
-  const toSave: [FirebaseFirestore.DocumentReference, JobSummary & { at: number }][] = [];
+  const toSave: [FirebaseFirestore.DocumentReference, JobSummary & { at: number; v: number }][] = [];
   for (const snap of full) {
     if (!snap.exists) continue;
     const j = snap.data() as Record<string, unknown>;
     const sum = summarize(j);
     out.set(snap.id, sum);
     const stamp = toMs(j.updatedAt);
-    if (FINISHED.has(String(j.status)) && stamp) toSave.push([snap.ref, { ...sum, at: stamp }]);
+    if (FINISHED.has(String(j.status)) && stamp) toSave.push([snap.ref, { ...sum, at: stamp, v: SUMMARY_VERSION }]);
   }
   // update() leaves updatedAt as it is, so the stamp stays valid. Saving is a
   // shortcut for next time: if it fails, the list is still right.
@@ -205,8 +220,8 @@ export async function listActivity(
   const [accountsSnap, jobDocs] = await Promise.all([
     // Only the name and today's comment slots: the full account docs are ~10 KB each.
     query.accountId
-      ? adminDb().collection('accounts').where(FieldPath.documentId(), '==', query.accountId).select('label', 'autopilot.lastPlan.comments', 'humanCheck').get().then((s) => s.docs)
-      : adminDb().collection('accounts').select('label', 'autopilot.lastPlan.comments', 'humanCheck').get().then((s) => s.docs),
+      ? adminDb().collection('accounts').where(FieldPath.documentId(), '==', query.accountId).select('label', 'autopilot.lastPlan.comments', 'humanCheck', 'joinedConfirmed').get().then((s) => s.docs)
+      : adminDb().collection('accounts').select('label', 'autopilot.lastPlan.comments', 'humanCheck', 'joinedConfirmed').get().then((s) => s.docs),
     // Jobs in the date range, without their plans and traces. One account uses
     // the accountId + createdAt index (firestore.indexes.json); until that index
     // exists, it falls back to all of the account's jobs, filtered here.
@@ -221,6 +236,10 @@ export async function listActivity(
       : inRange(jobsCol).get().then((s) => s.docs),
   ]);
   const labels = new Map(accountsSnap.map((d) => [d.id, String(d.get('label') ?? d.id)]));
+  // Communities each account is now known to be in: a failed join it got later.
+  const joinedNow = new Map(
+    accountsSnap.map((d) => [d.id, new Set(((d.get('joinedConfirmed') as string[] | undefined) ?? []).map((n) => String(n).toLowerCase()))]),
+  );
   const perAccount = await Promise.all(
     accountsSnap.map((acc) =>
       Promise.all([
@@ -268,6 +287,7 @@ export async function listActivity(
       threadTitle: String(j.postTitle ?? ''),
       text: type === 'browse' || type === 'follow' ? '' : String(j.body ?? ''),
       modRemoved: j.modRemoved && typeof j.modRemoved === 'object' ? { reason: String((j.modRemoved as { reason?: unknown }).reason ?? ''), atMs: Number((j.modRemoved as { atMs?: unknown }).atMs) || 0 } : null,
+      joinIssues: (summary?.joins ?? []).map((x) => ({ ...x, resolved: !!x.subreddit && !!joinedNow.get(accountId)?.has(x.subreddit) })),
     });
   }
 

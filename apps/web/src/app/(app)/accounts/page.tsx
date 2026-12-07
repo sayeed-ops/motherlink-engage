@@ -9,7 +9,6 @@ import ActivityList from '@/components/ActivityList';
 import AccountForm, { EMPTY_ACCOUNT_FORM } from '@/components/AccountForm';
 import DeleteAccountDialog from '@/components/DeleteAccountDialog';
 import CommunityPackDialog from '@/components/CommunityPackDialog';
-import JoinProblems from '@/components/JoinProblems';
 import AccountProfileStatus, { readProvisioning, type Provisioning } from '@/components/AccountProfileStatus';
 import { subscribe, q } from '@/lib/data';
 import { accountPostGate } from '@/modules/reddit/accountGate';
@@ -258,7 +257,6 @@ export default function AccountsPage() {
           ))}
         </div>
 
-        {platform === 'reddit' && <JoinProblems />}
 
         {accounts === null && <p className="text-dim small">Loading…</p>}
 

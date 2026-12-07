@@ -11,6 +11,7 @@ import { HOLD_REASON_LABEL, type HoldReason } from '@/modules/reddit/commentHold
 import type { AccountPostContext } from '@/server/accountPosts';
 import type { ActivityRow, ActivityType, ActivityStatus, OpenCheck } from '@/server/activityFeed';
 import type { WarmupLoopPlan, WarmupTrace } from '@/modules/reddit/warmupWalk';
+import { JOIN_REASON_LABEL } from '@/modules/reddit/joinIssues';
 
 // Everything the tool did with the accounts, in one filterable list — the only
 // history view (server/activityFeed.ts). Used on Accounts → Activity (all
@@ -43,6 +44,9 @@ const STATUS_BADGE: Record<ActivityStatus, string> = {
   nothing: 'badge',
   rejected: 'badge',
 };
+type JoinFilter = '' | 'failed' | 'open';
+const openJoins = (r: ActivityRow) => (r.joinIssues ?? []).filter((x) => !x.resolved);
+
 type Range = 'today' | 'yesterday' | '7' | '30' | 'all';
 const RANGE_LABEL: Record<Range, string> = { today: 'Today', yesterday: 'Yesterday', '7': 'Last 7 days', '30': 'Last 30 days', all: 'Everything loaded' };
 
@@ -195,6 +199,7 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
   const [project, setProject] = useState('');
   const [range, setRange] = useState<Range>('7');
   const [upcoming, setUpcoming] = useState(false);
+  const [joins, setJoins] = useState<JoinFilter>('');
 
   // Fetch only what the date filter needs: a week unless 30 days is chosen.
   // "Load older" still pages back in steps of the same size.
@@ -266,9 +271,10 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
         (!origin || r.origin === origin) &&
         (!status || r.status === status) &&
         (!project || r.projectId === project) &&
+        (!joins || (joins === 'open' ? openJoins(r).length > 0 : (r.joinIssues ?? []).length > 0)) &&
         (r.status === 'planned' || (r.atMs >= from && r.atMs < to)),
     );
-  }, [rows, now, range, upcoming, account, types, origin, status, project]);
+  }, [rows, now, range, upcoming, account, types, origin, status, project, joins]);
 
   const summary = useMemo(() => {
     const by = (f: (r: ActivityRow) => boolean) => shown.filter(f).length;
@@ -280,6 +286,8 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
       warmupComments: by((r) => r.type === 'warmup-comment' && r.status === 'done'),
       projectComments: by((r) => (r.type === 'project-comment' || r.type === 'shopify-reply') && r.status === 'done'),
       sessions: by((r) => (r.type === 'browse' || r.type === 'follow') && r.status === 'done'),
+      failedJoins: shown.reduce((n, r) => n + (r.joinIssues?.length ?? 0), 0),
+      openJoins: shown.reduce((n, r) => n + openJoins(r).length, 0),
     };
   }, [shown]);
 
@@ -344,6 +352,11 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
             ))}
           </select>
         )}
+        <select value={joins} onChange={(e) => setJoins(e.target.value as JoinFilter)} aria-label="Joins">
+          <option value="">Any joins</option>
+          <option value="failed">Sessions with a failed join</option>
+          <option value="open">Failed joins still not joined</option>
+        </select>
         <label className="row small" style={{ gap: 6, cursor: 'pointer' }}>
           <input type="checkbox" checked={upcoming} onChange={(e) => setUpcoming(e.target.checked)} /> Show upcoming
         </label>
@@ -407,6 +420,14 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
           <p className="small text-dim" style={{ margin: 0 }}>
             {summary.total} item{summary.total === 1 ? '' : 's'} · {summary.done} done · {summary.failed} failed · {summary.cancelled} cancelled ·{' '}
             {summary.sessions} browsing sessions · {summary.warmupComments} warm-up comments · {summary.projectComments} project comments posted
+            {summary.failedJoins > 0 && (
+              <>
+                {' · '}
+                <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '0 4px' }} onClick={() => setJoins('open')}>
+                  {summary.failedJoins} failed join{summary.failedJoins === 1 ? '' : 's'} ({summary.openJoins} still not joined)
+                </button>
+              </>
+            )}
           </p>
           {shown.length === 0 ? (
             <p className="text-dim small">Nothing matches these filters.</p>
@@ -476,9 +497,23 @@ function ActivityTableRow({
           {TYPE_LABEL[r.type]}
           <span className="text-faint"> · {r.origin === 'project' ? r.projectName || 'project' : r.origin === 'autopilot' ? 'autopilot' : 'by hand'}</span>
         </td>
-        <td>{r.subreddit ? `r/${r.subreddit}` : '—'}</td>
+        <td>
+          {r.subreddit ? `r/${r.subreddit}` : r.joinIssues?.length ? null : '—'}
+          {(r.joinIssues ?? []).map((x, i) => (
+            <div key={i} className={x.resolved ? 'text-faint' : 'text-error'} title={x.detail || undefined}>
+              Not joined{x.subreddit ? ` r/${x.subreddit}` : ''}: {JOIN_REASON_LABEL[x.reason] ?? x.reason}
+              {x.detail && <span className="text-dim"> — {x.detail}</span>}
+              {x.resolved && ' (joined since)'}
+            </div>
+          ))}
+        </td>
         <td>
           <span className={`badge badge-no-dot ${STATUS_BADGE[r.status]}`}>{STATUS_LABEL[r.status]}</span>
+          {openJoins(r).length > 0 && (
+            <span className="badge badge-no-dot badge-error" style={{ marginLeft: 4 }}>
+              join failed
+            </span>
+          )}
           {r.modRemoved && (
             <span className="badge badge-no-dot badge-warning" style={{ marginLeft: 4 }}>
               removed by mods
