@@ -2,6 +2,9 @@
 
 _Last updated 2026-12-07 · everything below is **in production** (main = `e800345`; agent updated with `UPDATE.bat` the same day). Agent parts (profile visits, closing profiles, signed-out accounts, the community check before joining) were installed with `UPDATE.bat` on 6 Dec (the server had still been on the 26 Oct agent)._
 
+## 18+ posts in gambling communities can be commented on (new — 7 Dec, not in production yet)
+- Autopilot used to skip every post Reddit marks 18+. In communities whose name says gambling (slots, casino, betting, poker, sportsbook…) 18+ posts are now allowed and fetched; anywhere else they are still skipped. No agent update needed.
+
 ## Community check: only private and quarantined are refused; failed joins in one list (new — 7 Dec, agent updated)
 - **18+ communities are joined.** r/slots and r/onlinegambling were refused as "adult (NSFW)": Reddit puts its 18+ gate on gambling communities. That rule is gone. Only private and quarantined communities are never joined.
 - **Moderators and add-ons are no longer judged** (you check them by hand). They are still read and shown. Visitor numbers never block a join; for autopilot comments a community must still have 1,000–50,000 weekly visitors.

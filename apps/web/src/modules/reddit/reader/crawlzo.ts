@@ -14,6 +14,7 @@ import 'server-only';
 //   - `post_id` over `url` (resolves without the subreddit, so no wasted lookup)
 //   - the cheapest thread that answers the question: depth 1, no "more" rounds
 
+import { isGamblingCommunity } from '@/modules/reddit/gamblingCommunity';
 import type {
   PostMediaKind,
   PostSummary,
@@ -206,7 +207,8 @@ export function createCrawlzoReader(): ForumReader {
         time_filter: opts.time ?? 'day',
         pages: 1,
         limit_per_page: Math.min(opts.limit ?? 25, 50),
-        include_nsfw: false,
+        // Gambling communities are 18+ as a whole, so every post would be dropped.
+        include_nsfw: isGamblingCommunity(subreddit),
         include_raw: false,
       });
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

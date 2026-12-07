@@ -20,6 +20,7 @@
 // measurement. They are collected in DEFAULT_LIMITS so the learning loop can
 // replace them with fitted values per subreddit. Do not read them as facts.
 
+import { isGamblingCommunity } from '@/modules/reddit/gamblingCommunity';
 import type { PostSummary, ThreadComment } from '../reader/types';
 
 export type RejectReason =
@@ -254,7 +255,8 @@ export function screenListing(
   // Usually a moderator announcement or a megathread — a rules post, or a crowd
   // nobody reads to the bottom of.
   if (post.isStickied) return 'stickied';
-  if (post.isNsfw) return 'nsfw';
+  // 18+ is allowed in gambling communities only, where Reddit gates every post.
+  if (post.isNsfw && !isGamblingCommunity(post.subreddit)) return 'nsfw';
   // No position to compete for, so every ranking signal below is void.
   if (post.isContestMode) return 'contest-mode';
   // `score` is not the real number here, so velocity and slot are not merely
