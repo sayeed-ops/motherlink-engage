@@ -9,7 +9,16 @@ import type {
   RedditPost,
 } from './types';
 
-export const ANALYSIS_PROMPT_VERSION = 'v4';
+export const ANALYSIS_PROMPT_VERSION = 'v5';
+// v5 (2026-12-07): a human reviews every reply, so the analysis stops filtering
+// brand candidates. "soft" whenever a mention could plausibly fit; "no" only
+// when nothing connects; a SKIP post may be "soft". Removed "OR any reply would
+// feel forced" from SKIP and the "in scope does NOT auto-qualify" line. Sources
+// are populated for any yes/soft post. The v4 lines were, verbatim:
+//   SKIP (score 1-25): The post is unrelated to anything the company does, OR any reply would feel forced. Most off-topic posts land here.
+//   - A subreddit being "in scope" does NOT auto-qualify the post. The POST content has to be relevant.
+//   - relevantSourceIds MUST be empty for SKIP. SHOULD be populated for REPLY. May be empty or populated for MAYBE.
+//   - mentionRecommendation: "yes" only when the company is directly the answer; "soft" when a natural reference fits — including when the post discusses a game type, mechanic or provider where one of the company's own products is a fair comparison; "no" when brand mention would feel forced. SKIP posts: always "no".
 // v4 (2026-12-07): mentionRecommendation "soft" now also covers a post about a
 // game type, mechanic or provider where one of the company's own products is a
 // fair comparison. The v3 line was, verbatim:
@@ -39,13 +48,12 @@ REPLY (score 70-95): The post directly mentions, asks about, or complains about 
 
 MAYBE (score 35-65): The post is adjacent to the company's domain — the user's problem could plausibly be reframed to where the company helps, or a partial-fit reply could work but the angle needs care. Use MAYBE generously for adjacent topics rather than defaulting to SKIP.
 
-SKIP (score 1-25): The post is unrelated to anything the company does, OR any reply would feel forced. Most off-topic posts land here.
+SKIP (score 1-25): The post is unrelated to anything the company does. Most off-topic posts land here.
 
 CALIBRATION
-- A subreddit being "in scope" does NOT auto-qualify the post. The POST content has to be relevant.
 - Aim for a healthy distribution across a batch. If you'd give every post SKIP, you are being too strict — look for MAYBE candidates.
 - If the company has zero knowledge source that supports a reply, downgrade by one level (REPLY → MAYBE, MAYBE → SKIP).
-- relevantSourceIds MUST be empty for SKIP. SHOULD be populated for REPLY. May be empty or populated for MAYBE.
+- relevantSourceIds SHOULD be populated whenever mentionRecommendation is "yes" or "soft", whatever the decision; otherwise it MUST be empty for SKIP.
 - Never recommend mentioning the brand in a way that violates the company's brand mention style or trips a forbidden phrase.
 
 GROWTH SCORING (account warming — judged INDEPENDENTLY of the brand)
@@ -59,7 +67,7 @@ OUTPUT FIELDS
 - reason: 1-2 sentences justifying the decision.
 - relevantSourceIds: subset of provided source IDs (verbatim string IDs).
 - riskLevel: "low" | "medium" | "high". HIGH when: legal/medical/financial advice territory, brigading bait, highly controversial subject, or risk of looking spammy.
-- mentionRecommendation: "yes" only when the company is directly the answer; "soft" when a natural reference fits — including when the post discusses a game type, mechanic or provider where one of the company's own products is a fair comparison; "no" when brand mention would feel forced. SKIP posts: always "no".
+- mentionRecommendation: "yes" when the company is directly the answer; "soft" whenever a mention of the company or one of its products could plausibly fit — a comparison, a recommendation request, a related problem, a discussion of the category it sells in. A human reviews every reply before it is posted, so lean towards "soft". "no" only when nothing in the post connects to the company or what it offers. A SKIP post may still be "soft".
 - suggestedAngle: 1-2 sentences on what the reply should focus on. REQUIRED for REPLY and MAYBE. Empty string for SKIP.
 - growthScore: integer 1-100 per the GROWTH SCORING rubric above.
 - growthAngle: 1 sentence on the helpful, brand-free angle a value reply should take. Empty string when growthScore is low (under 40).

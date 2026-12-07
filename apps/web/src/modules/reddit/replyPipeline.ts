@@ -346,7 +346,7 @@ DRAFT RULES
 - No empty hedges: "might be wrong but…", "just my two cents". Be precisely uncertain or say nothing.
 - Brand mention level MUST match the analysis recommendation:
   * "yes": clearly state the company as a relevant answer (but still grounded in the user's problem)
-  * "soft": one casual mention near the end, framed as "one option I've seen people use is X" — never push
+  * "soft": name the company or one of its products once, where it serves the point, in the third person — never push, and no invented personal experience of it
   * "no": do NOT name the company at all. Provide value, then stop.
 - No external links unless the analysis specifically calls for one AND the post is asking for a resource.
 - Strip AI tells: no em-dashes overload, no "great question", no listicles where prose works.
