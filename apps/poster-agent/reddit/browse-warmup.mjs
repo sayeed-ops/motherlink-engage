@@ -195,11 +195,19 @@ export async function openPostSubreddit(page, _step, ctx) {
 
 // The clickable headline inside a feed card. Ordered most- to least-specific;
 // new Reddit slots the title link, but the markup has drifted before.
-const TITLE_LINKS = ['a[slot="title"]', 'a[data-click-id="body"]', 'h3 a', 'a[href*="/comments/"]'];
+//
+// NOT the bare `a[href*="/comments/"]`: on a crosspost that is the link wrapped
+// round the whole card, and the spot a click aims for — its top-left corner —
+// is the AUTHOR's name. The click opened a stranger's profile instead of the
+// post, and the join that followed was refused as "wrong page" (found
+// 2026-12-08 with Wasim 3: every crosspost card did it, no other card did).
+const TITLE_LINKS = ['a[slot="title"]', 'a[data-click-id="body"]', 'h3 a'];
 
-/** Handles for the post cards currently in the feed's light DOM. */
+/** Handles for the post cards currently in the feed's light DOM. Crossposts and
+ *  promoted posts are left out: a crosspost has no headline link of its own
+ *  (see TITLE_LINKS), and an ad is never something to open. */
 async function feedCards(page) {
-  return page.$$('shreddit-post').catch(() => []);
+  return page.$$('shreddit-post:not([post-type="crosspost"]):not([promoted])').catch(() => []);
 }
 
 async function titleLinkWithin(card) {
@@ -272,6 +280,7 @@ export async function openFeedPost(page, step, ctx) {
     // from off-screen is a teleport, which is exactly the tell we avoid.
     await humanScrollToElement(page, link).catch(() => {});
     await sleep(rand(400, 1200)); // a beat, as if deciding
+    const before = await page.evaluate(() => location.href).catch(() => '');
 
     const clicked = await humanClickHandle(page, link, { padX: [10, 80], padY: [4, 16] });
     if (!clicked.ok) {
@@ -279,11 +288,23 @@ export async function openFeedPost(page, step, ctx) {
       return { ok: true, skipped: true, reason: 'click-missed' };
     }
     await sleep(rand(1800, 3600));
+    // A slow page through the proxy: give the post a little longer to arrive.
+    for (let i = 0; i < 3 && !(await onThreadPage(page)); i++) await sleep(rand(900, 1500));
 
     if (!(await onThreadPage(page))) {
-      const at = await page.evaluate(() => location.pathname).catch(() => '');
-      ctx.log(`open_feed_post: the click did not open a thread (at ${at || 'unknown'}) — skipping the rest of this leg.`);
-      return { ok: true, skipped: true, reason: 'did-not-open', detail: at ? `ended up at ${at}` : '' };
+      const at = await page.evaluate(() => location.href).catch(() => '');
+      // Somewhere else entirely: go back, as a person would, so the steps that
+      // follow (a join from this community) are still standing in the right place.
+      let wentBack = false;
+      if (before && at && at !== before) {
+        await sleep(rand(700, 1600));
+        await page.goBack({ waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => {});
+        await sleep(rand(1200, 2400));
+        wentBack = (await page.evaluate(() => location.href).catch(() => '')) === before;
+      }
+      const path = at ? new URL(at).pathname : '';
+      ctx.log(`open_feed_post: the click did not open a thread (at ${path || 'unknown'}${wentBack ? ', went back' : ''}) — skipping the rest of this leg.`);
+      return { ok: true, skipped: true, reason: 'did-not-open', detail: path ? `ended up at ${path}${wentBack ? ', went back' : ''}` : '' };
     }
 
     ctx.log(`open_feed_post: opened the post at position ${index + 1} of ${cards.length}.`);
