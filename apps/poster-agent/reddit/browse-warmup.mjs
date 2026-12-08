@@ -281,8 +281,9 @@ export async function openFeedPost(page, step, ctx) {
     await sleep(rand(1800, 3600));
 
     if (!(await onThreadPage(page))) {
-      ctx.log('open_feed_post: the click did not open a thread — skipping the rest of this leg.');
-      return { ok: true, skipped: true, reason: 'did-not-open' };
+      const at = await page.evaluate(() => location.pathname).catch(() => '');
+      ctx.log(`open_feed_post: the click did not open a thread (at ${at || 'unknown'}) — skipping the rest of this leg.`);
+      return { ok: true, skipped: true, reason: 'did-not-open', detail: at ? `ended up at ${at}` : '' };
     }
 
     ctx.log(`open_feed_post: opened the post at position ${index + 1} of ${cards.length}.`);
@@ -549,7 +550,7 @@ export async function joinSubreddit(page, step, ctx) {
       .catch(() => '');
     if (!here.startsWith(`/r/${sub.toLowerCase()}`)) {
       ctx.log(`join_subreddit: not on r/${sub} (at ${here || 'unknown'}) — skipping.`);
-      return { ok: true, skipped: true, reason: 'wrong-page' };
+      return { ok: true, skipped: true, reason: 'wrong-page', subreddit: sub.toLowerCase(), detail: `was at ${here || 'an unknown page'}` };
     }
 
     // Looked up by name. The page carries a join button for every recommended

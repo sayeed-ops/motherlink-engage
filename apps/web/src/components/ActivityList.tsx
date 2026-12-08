@@ -45,6 +45,16 @@ const STATUS_BADGE: Record<ActivityStatus, string> = {
   rejected: 'badge',
 };
 type JoinFilter = '' | 'failed' | 'open';
+
+/** A short code for a row, to point at it in a message ("look at J-FEBK0V").
+ *  A job's code is the start of its job id, so it can be looked up directly;
+ *  a comment scan (C) or an autopilot slot (S) gets a short hash of its key. */
+export function activityCode(key: string): string {
+  if (key.startsWith('job:')) return `J-${key.slice(4, 10)}`;
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (Math.imul(h, 31) + key.charCodeAt(i)) >>> 0;
+  return `${key.startsWith('scan:') ? 'C' : 'S'}-${h.toString(36).toUpperCase().padStart(6, '0').slice(-6)}`;
+}
 const openJoins = (r: ActivityRow) => (r.joinIssues ?? []).filter((x) => !x.resolved);
 
 type Range = 'today' | 'yesterday' | '7' | '30' | 'all';
@@ -200,6 +210,7 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
   const [range, setRange] = useState<Range>('7');
   const [upcoming, setUpcoming] = useState(false);
   const [joins, setJoins] = useState<JoinFilter>('');
+  const [code, setCode] = useState('');
 
   // Fetch only what the date filter needs: a week unless 30 days is chosen.
   // "Load older" still pages back in steps of the same size.
@@ -263,6 +274,9 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
     const today = now ? startOfDay(now) : 0;
     const from = range === 'today' ? today : range === 'yesterday' ? today - 86_400_000 : range === '7' ? now - 7 * 86_400_000 : range === '30' ? now - 30 * 86_400_000 : 0;
     const to = range === 'yesterday' ? today : Infinity;
+    const wanted = code.trim().toUpperCase().replace(/^([JCS])(?=[^-])/, '$1-');
+    // A code finds its row whatever the other filters say.
+    if (wanted) return rows.filter((r) => activityCode(r.key).toUpperCase().startsWith(wanted));
     return rows.filter(
       (r) =>
         (upcoming || r.status !== 'planned') &&
@@ -274,7 +288,7 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
         (!joins || (joins === 'open' ? openJoins(r).length > 0 : (r.joinIssues ?? []).length > 0)) &&
         (r.status === 'planned' || (r.atMs >= from && r.atMs < to)),
     );
-  }, [rows, now, range, upcoming, account, types, origin, status, project, joins]);
+  }, [rows, now, range, upcoming, account, types, origin, status, project, joins, code]);
 
   const summary = useMemo(() => {
     const by = (f: (r: ActivityRow) => boolean) => shown.filter(f).length;
@@ -357,6 +371,14 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
           <option value="failed">Sessions with a failed join</option>
           <option value="open">Failed joins still not joined</option>
         </select>
+        <input
+          type="search"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          placeholder="Find code, e.g. J-FEBK0V"
+          aria-label="Find by code"
+          style={{ width: 190 }}
+        />
         <label className="row small" style={{ gap: 6, cursor: 'pointer' }}>
           <input type="checkbox" checked={upcoming} onChange={(e) => setUpcoming(e.target.checked)} /> Show upcoming
         </label>
@@ -435,6 +457,7 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
             <table className="table small">
               <thead>
                 <tr>
+                  <th>Code</th>
                   <th>When (yours)</th>
                   {!accountId && <th>Account</th>}
                   <th>What</th>
@@ -485,9 +508,27 @@ function ActivityTableRow({
   onRemoved: (reason: HoldReason) => void;
 }) {
   const commentLink = r.permalink && r.permalink !== r.threadUrl ? r.permalink : '';
+  const ref = activityCode(r.key);
+  const [copied, setCopied] = useState(false);
   return (
     <>
       <tr>
+        <td>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            style={{ padding: '0 4px', fontFamily: 'var(--font-mono, ui-monospace, monospace)' }}
+            title="Click to copy this code"
+            onClick={() => {
+              navigator.clipboard?.writeText(ref).then(() => {
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1200);
+              }).catch(() => {});
+            }}
+          >
+            {copied ? 'copied' : ref}
+          </button>
+        </td>
         <td title={r.startedAtMs ? `started ${when(r.startedAtMs)}` : undefined}>
           {when(r.atMs)}
           {r.startedAtMs && r.finishedAtMs ? <span className="text-faint"> · {dur(r.startedAtMs, r.finishedAtMs)}</span> : null}
@@ -545,7 +586,7 @@ function ActivityTableRow({
       </tr>
       {open && (
         <tr>
-          <td colSpan={showAccount ? 8 : 7}>
+          <td colSpan={showAccount ? 9 : 8}>
             <Detail row={r} onRemoved={onRemoved} />
           </td>
         </tr>

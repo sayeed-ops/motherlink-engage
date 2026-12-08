@@ -128,6 +128,7 @@ export default function ActivityPage() {
                   <li key={l.id} className="list-row">
                     <div style={{ minWidth: 0 }}>
                       <div className="row">
+                        <code className="text-faint small" title="Code for this entry">A-{l.id.slice(0, 6)}</code>
                         <strong>{label(l.action)}</strong>
                         {l.severity !== 'info' && <span className={severityClass(l.severity)}>{l.severity}</span>}
                       </div>
