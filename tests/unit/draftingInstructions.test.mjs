@@ -229,6 +229,6 @@ test('the untrusted post still cannot reach the instructions block', () => {
 test('the draft prompt version moved when the builder did', () => {
   // v2 drafts were written without any instruction support, and v3 drafts
   // without ever seeing the thread; comparing across either line on prompt
-  // version alone would be misleading.
-  assert.equal(DRAFT_PROMPT_VERSION, 'v4');
+  // version alone would be misleading. v5 (2026-12-10) holds opinions loosely.
+  assert.equal(DRAFT_PROMPT_VERSION, 'v5');
 });

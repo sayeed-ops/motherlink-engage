@@ -31,7 +31,14 @@ export const ANALYSIS_PROMPT_VERSION = 'v5';
 // thread, sharpens the analysis angle against the comments, writes three
 // attempts sized to the thread and picks one. The prompts and the pipeline live
 // in ./replyPipeline.ts; the analysis prompt below is unchanged.
-export const DRAFT_PROMPT_VERSION = 'v4';
+// v5 (2026-12-10): replies hold opinions loosely. In replyPipeline.ts the write
+// step's hedge line became a "Hold opinions loosely" rule plus a pronoun rule;
+// the refine step must take a position when the poster wants opinions or a
+// decision; the pick step checks for claims stated as fact and unclear
+// pronouns. Full before/after and how to revert: docs/REPLY-PIPELINE.md,
+// "Draft prompt v5". The one v4 line that was replaced, verbatim:
+//   - No empty hedges: "might be wrong but…", "just my two cents". Be precisely uncertain or say nothing.
+export const DRAFT_PROMPT_VERSION = 'v5';
 
 const ANALYSIS_SYSTEM_PROMPT = `You are an expert B2B content-marketing analyst. You triage Reddit posts to decide if a company should publish a helpful reply.
 
