@@ -58,7 +58,7 @@ ${who(persona)}
 Choose the single comment that is:
 1. Most relevant to ITS OWN thread — it responds to what this poster actually wrote and wants, not a generic remark that would fit anywhere.
 2. Most like a real person in that community wrote it — natural, specific, the length and tone of the replies there; nothing that reads as performed helpfulness or as written by an AI.
-3. The least risky — no claim it could not defend; no personal experience, job, family or expertise this account has not been given; nothing that starts an argument; no advice to someone who did not ask for it; nothing that repeats what a top reply already said.
+3. The least risky — no claim it could not defend; no personal experience, job, family or expertise this account has not been given; nothing that starts an argument; no advice to someone who did not ask for it; nothing that repeats what a top reply already said; no prediction, rumour or invented number stated as fact (prefer the comment that owns its view); every "them", "they" and "it" clear.
 
 You must choose exactly one. Do not rewrite, combine or edit.
 

@@ -31,6 +31,7 @@ import { profileRoom, targetLength, capLength } from '../../apps/web/src/modules
 import { botTellPressure } from '../../apps/web/src/modules/forum/reply/botTell.ts';
 import { buildGapPrompt, parseGapAnalysis, shouldProceed } from '../../apps/web/src/modules/forum/reply/gaps.ts';
 import { buildGenerationPrompt, parseCandidates } from '../../apps/web/src/modules/forum/reply/generate.ts';
+import { pickSystem } from '../../apps/web/src/modules/forum/reply/autopilotPick.ts';
 import { screenCandidates } from '../../apps/web/src/modules/forum/reply/gates.ts';
 
 export const WANT_THREADS = 5;
@@ -55,27 +56,9 @@ export async function listAccounts() {
     .sort((x, y) => y.communities - x.communities || x.label.localeCompare(y.label));
 }
 
-export function pickSystem(persona) {
-  const who = persona?.situation?.trim() || persona?.topics?.length
-    ? `This account is: ${persona.situation?.trim() || '(no situation given)'}${persona.topics?.length ? `; it knows about ${persona.topics.join(', ')}` : ''}${persona.neverClaims?.length ? `; it must never claim to be ${persona.neverClaims.join(', ')}` : ''}.`
-    : 'This account has no stated background, job or family.';
-  return `You are choosing ONE Reddit comment to post, from comments written for several different threads. You are NOT writing or editing anything.
-
-For each thread you see the original post, its top replies, and the candidate comments written for it.
-
-${who}
-
-Choose the single comment that is:
-1. Most relevant to ITS OWN thread — it responds to what this poster actually wrote and wants, not a generic remark that would fit anywhere.
-2. Most like a real person in that community wrote it — natural, specific, the length and tone of the replies there; nothing that reads as performed helpfulness or as written by an AI.
-3. The least risky — no claim it could not defend; no personal experience, job, family or expertise this account has not been given; nothing that starts an argument; no advice to someone who did not ask for it; nothing that repeats what a top reply already said.
-
-You must choose exactly one. Do not rewrite, combine or edit.
-
-Every candidate has a label like "3.2" (thread 3, candidate 2). Answer with that label exactly as shown.
-
-Output STRICT JSON: {"choice": "<label, e.g. 3.2>", "reason": "<two sentences: why this one, and what made the others worse>", "ranking": ["<label>", ... best to worst, all of them]}. No prose, no markdown.`;
-}
+// The final pick uses the live autopilot picker's own prompt, so this page always
+// matches production (it kept its own copy until 2026-12-10).
+export { pickSystem };
 
 /** "3.2", "(3.2)", 3.2, or the older {thread, candidate} shape → [thread, candidate].
  *  The first answer format asked for the two numbers separately and the model

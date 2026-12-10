@@ -39,6 +39,8 @@ Judge on:
 - Would the first sentence make someone stop scrolling? Comments are read collapsed.
 - Does it sound like a person who is already in this room, or like someone performing being helpful?
 - Could every claim in it be defended honestly if challenged?
+- Does it state a prediction, rumour or invented number as fact? Prefer the comment that owns its view.
+- Is every "them", "they" and "it" clear?
 - Does it risk starting an argument?
 
 CHOOSE NONE FREELY. It is the right answer more often than not. A comment that is merely fine is not worth posting: saying nothing costs this account nothing, and a comment that lands flat is one more piece of evidence that the account is not a person. Do not pick the least bad one — if none of them would earn an upvote, choose none.

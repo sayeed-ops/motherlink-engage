@@ -1,6 +1,14 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-07 · everything below is **in production** (main = `c6df787` + this note; agent updated with `UPDATE.bat` the same day). Agent parts (profile visits, closing profiles, signed-out accounts, the community check before joining) were installed with `UPDATE.bat` on 6 Dec (the server had still been on the 26 Oct agent)._
+_Last updated 2026-12-10 · everything below is **in production** (main = this note's commit). The 10 Dec change needs no agent update: comments are written on the server._
+
+## Replies give a view, not a verdict (new — 10 Dec)
+- Project replies, warm-up comments and autopilot comments now **hold opinions loosely**. Predictions are hopes ("if I had to guess"), rumours are "if…", advice is "I'd probably…", and words like "always", "best", "guaranteed" and made-up numbers are out. The softening is one or two words, so replies do not get longer.
+- When a post asks for opinions or a choice, the reply takes one.
+- "Them" and "it" must clearly mean what the reply means (a test reply had "rooting for them" pointing at the rival team).
+- Brand replies never state the company's odds, prices or bonuses unless the knowledge sources or the thread say them, and never give betting tips as sure things.
+- The final pick prefers the version that owns its view. The comment test page (localhost:4700) now runs exactly the live writer and picker.
+- Drafts are stamped "prompt v5" from now on; the old wording is kept so it can be switched back.
 
 ## 18+ posts in gambling communities can be commented on (new — 7 Dec)
 - Autopilot used to skip every post Reddit marks 18+. In communities whose name says gambling (slots, casino, betting, poker, sportsbook…) 18+ posts are now allowed and fetched; anywhere else they are still skipped. No agent update needed.
