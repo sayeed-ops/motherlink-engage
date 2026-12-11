@@ -117,6 +117,9 @@ export function nextCounters(account, nowMs, Timestamp, FieldValue) {
   };
 }
 
+/** How long a failed job's evidence (screenshot + log tail) is kept. */
+export const EVIDENCE_KEEP_MS = 14 * DAY_MS;
+
 export function createStore({ db, FieldValue, Timestamp }) {
   const jobs = () => db.collection('jobs');
   const agentDoc = () => db.collection('agents').doc('agent');
@@ -374,7 +377,11 @@ export function createStore({ db, FieldValue, Timestamp }) {
      *  taken, a screenshot plus where the page was — kept in
      *  jobs/{id}/evidence/failure, NOT on the job: the web app reads hundreds
      *  of job docs at a time and must not pull screenshots with them. Read it
-     *  with tools/job-evidence.mjs. A record, never allowed to fail the job. */
+     *  with tools/job-evidence.mjs. A record, never allowed to fail the job.
+     *
+     *  Temporary: `expireAt` is 14 days out, and the TTL policy on the
+     *  `evidence` collection group (firestore.indexes.json → fieldOverrides)
+     *  has Firestore delete the doc, screenshot and all, after that. */
     async saveFailureEvidence(ref, logTail, evidence) {
       if (!(Array.isArray(logTail) && logTail.length) && !evidence) return;
       await ref
@@ -384,6 +391,7 @@ export function createStore({ db, FieldValue, Timestamp }) {
           logTail: Array.isArray(logTail) ? [...logTail] : [],
           ...(evidence || {}),
           at: FieldValue.serverTimestamp(),
+          expireAt: Timestamp.fromMillis(Date.now() + EVIDENCE_KEEP_MS),
         })
         .catch(() => {});
     },

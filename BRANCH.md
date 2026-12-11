@@ -1,6 +1,10 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-10 · everything below is **in production** (main = this note's commit). The 10 Dec change needs no agent update: comments are written on the server._
+_Last updated 2026-12-11 · everything below is **in production** (main = this note's commit). The 11 Dec change is in the agent: run UPDATE.bat on the server to get it._
+
+## Slow pages get a second try; failed comments leave a screenshot (new — 11 Dec, agent)
+- If a Reddit page takes too long to open on the way to a comment, the agent now waits a few seconds and tries once more instead of giving up on the comment. A slow r/rockstar page cost a comment this way on 11 Dec.
+- When a comment or reply fails, the agent keeps a screenshot of what was on screen, any pop-up text and its last 40 log lines. Before, the reason was lost when the server went to sleep. These are deleted automatically after 14 days.
 
 ## Replies give a view, not a verdict (new — 10 Dec)
 - Project replies, warm-up comments and autopilot comments now **hold opinions loosely**. Predictions are hopes ("if I had to guess"), rumours are "if…", advice is "I'd probably…", and words like "always", "best", "guaranteed" and made-up numbers are out. The softening is one or two words, so replies do not get longer.

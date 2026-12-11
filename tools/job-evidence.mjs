@@ -30,7 +30,7 @@ if (!ev) {
   console.log('No evidence saved for this job (it failed before the agent saved evidence, or did not fail).');
   process.exit(0);
 }
-console.log(`saved: ${ev.at?.toDate?.().toISOString() ?? '?'}`);
+console.log(`saved: ${ev.at?.toDate?.().toISOString() ?? '?'}  (deleted automatically after ${ev.expireAt?.toDate?.().toISOString().slice(0, 10) ?? '?'})`);
 console.log(`page:  ${ev.url || '?'}  —  ${ev.title || ''}`);
 if (ev.readError) console.log(`page read failed: ${ev.readError}`);
 console.log(`dialogs: ${ev.dialogs?.length ? '\n  - ' + ev.dialogs.join('\n  - ') : 'none'}`);
