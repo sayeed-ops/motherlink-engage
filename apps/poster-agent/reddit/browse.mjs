@@ -20,6 +20,7 @@
 
 import {
   rand,
+  gotoWithRetry,
   sleep,
   humanPause,
   humanDwell,
@@ -61,7 +62,7 @@ export async function openHome(page, step, ctx) {
   const p = (step && step.params) || {};
   const bursts = p.bursts ?? rand(2, 5);
   ctx.log('open_home: https://www.reddit.com/');
-  await page.goto('https://www.reddit.com/', { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await gotoWithRetry(page, 'https://www.reddit.com/', ctx.log);
   await waitForDeepVisible(page, ['shreddit-post'], 12000);
   await humanPause();
 
@@ -86,7 +87,7 @@ export async function openSubreddit(page, step, ctx) {
 
   const url = subredditUrl(subreddit, sort);
   ctx.log(`open_subreddit: ${url}`);
-  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await gotoWithRetry(page, url, ctx.log);
   await sleep(rand(1500, 3200));
   if (!(await onSubreddit(page, subreddit))) {
     throw new Error(`ABORT: could not land on r/${subreddit}.`);
@@ -152,7 +153,7 @@ export async function finishSearch(page, subreddit, sort, via, plannedVia = '') 
   // thing that click produces.
   if (sort !== 'hot') {
     await humanPause();
-    await page.goto(subredditUrl(subreddit, sort), { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await gotoWithRetry(page, subredditUrl(subreddit, sort));
     await sleep(rand(1200, 2600));
   }
   await waitForDeepVisible(page, ['shreddit-post'], 12000);
@@ -329,7 +330,7 @@ export async function findTarget(page, step, ctx) {
   }
 
   ctx.log(`find_target: not found within ${maxScrolls} scroll(s) — navigating directly to the thread.`);
-  await page.goto(threadUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await gotoWithRetry(page, threadUrl, ctx.log);
   await sleep(rand(1500, 3000));
   if (!(await onThread(page, redditPostId))) throw new Error(`ABORT: could not reach the thread (${redditPostId}).`);
   return { ok: true, via: 'direct', scrolls: maxScrolls };

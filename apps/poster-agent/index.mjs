@@ -24,6 +24,7 @@ import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import puppeteer from 'puppeteer-core';
 import { createStore, gate, commentGate } from './agent-core.mjs';
+import { captureFailureEvidence } from './failure-evidence.mjs';
 import { adsPowerInventory, adsPowerProxyMap, envDryRunDefault, idleSleepMinutes, ipKeysFromAdsPower, keptAwakeUntilMs, proxyUsersOf, readIpInfo, parseAdsPowerBody, jobKind, jobPlatform, lockKeysFor, PLATFORMS, resolveDryRun, sleepDecision } from './scheduler.mjs';
 import { runPlan } from './reddit/executor.mjs';
 import { WARMUP_TYPES, COMMENT_TYPES, LEAD_TYPES, FIRST_VISIT_TYPES } from './reddit/actions.mjs';
@@ -672,9 +673,10 @@ function shouldCaptureStats(account, nowMs) {
 async function postViaNewReddit({ wsEndpoint, job, allow = null, jc }) {
   const log = jc.log;
   const browser = await puppeteer.connect({ browserWSEndpoint: wsEndpoint, defaultViewport: null, protocolTimeout: 120000 });
+  let page = null;
   try {
     // This job's Reddit tab — never whatever happened to be first (tabs.mjs).
-    const page = await openTaskTab(browser, { profileId: jc?.job?.adsPowerProfileId ?? 'unknown-profile', platform: 'reddit', log });
+    page = await openTaskTab(browser, { profileId: jc?.job?.adsPowerProfileId ?? 'unknown-profile', platform: 'reddit', log });
     await page.bringToFront().catch(() => {});
     // Answer "Reload site? Changes you made may not be saved." without a human.
     // The AdsPower tab is reused between jobs, so a previous run that typed but
@@ -789,7 +791,13 @@ async function postViaNewReddit({ wsEndpoint, job, allow = null, jc }) {
     // What the sidebar's Recent list holds now — the next plan for this account
     // reads it to know whether Recent is a way in it could really take.
     await store.writeRecentSnapshot(job.accountId, await readRecentCommunities(page));
+    if (!terminalResult?.ok && !jc.dryRun) jc.failureEvidence = await captureFailureEvidence(page);
     return { ...(terminalResult || { ok: false, dryRun: jc.dryRun, permalink: '' }), trace };
+  } catch (e) {
+    // Before the profile closes: what was on screen when it broke. A human check
+    // is excluded — that page is Reddit's challenge and is handled on its own.
+    if (!e?.humanCheck) jc.failureEvidence = await captureFailureEvidence(page);
+    throw e;
   } finally {
     browser.disconnect();
   }
@@ -941,6 +949,8 @@ let queuedCount = 0;
  * ════════════════════════════════════════════════════════════════════════════
  */
 const running = new Map();
+const FAILURE_LOG_LINES = 40;
+
 
 function makeJobContext(ref, job, keys) {
   const platform = jobPlatform(job);
@@ -955,6 +965,9 @@ function makeJobContext(ref, job, keys) {
     stage: 'claimed',
   };
   const tag = `[${ref.id.slice(0, 6)}${job.expectedUsername ? ` u/${job.expectedUsername}` : ''}]`;
+  // The last lines this job logged, kept so a failure can be saved WITH its log
+  // (the panel's own buffer is in memory and is gone once the server sleeps).
+  const logTail = [];
   return {
     ref,
     job,
@@ -964,7 +977,12 @@ function makeJobContext(ref, job, keys) {
     jobId: ref.id,
     platform,
     postSurface,
-    log: (...a) => rootLog(tag, ...a),
+    logTail,
+    log: (...a) => {
+      rootLog(tag, ...a);
+      logTail.push(`${new Date().toISOString().slice(11, 19)} ${a.map((x) => (typeof x === 'string' ? x : String(x?.message ?? x))).join(' ')}`.slice(0, 400));
+      if (logTail.length > FAILURE_LOG_LINES) logTail.shift();
+    },
     get dryRun() {
       return claimDry || dryRunNow(platform);
     },
@@ -1320,6 +1338,7 @@ async function processJob(jc) {
       }
       if (CLOSE_AFTER) await stopProfile(job.adsPowerProfileId);
       await store.releaseCommentDraft(job, 'failed', e.message);
+      await store.saveFailureEvidence(ref, jc.logTail, jc.failureEvidence);
       return store.failJob(ref, e.message, e.trace);
     }
 
@@ -1346,6 +1365,7 @@ async function processJob(jc) {
     // posted would invent a comment in the account's history.
     if (!out.ok) {
       await store.releaseCommentDraft(job, 'failed', 'The comment step did not run.');
+      await store.saveFailureEvidence(ref, jc.logTail, jc.failureEvidence);
       return store.failJob(ref, 'The plan finished without posting the comment.', out.trace);
     }
 
@@ -1372,6 +1392,7 @@ async function processJob(jc) {
   } catch (e) {
     if (e.humanCheck) return haltForHumanCheck(jc, job, e);
     if (CLOSE_AFTER) await stopProfile(job.adsPowerProfileId);
+    await store.saveFailureEvidence(ref, jc.logTail, jc.failureEvidence);
     return store.failJob(ref, e.message, e.trace);
   }
 

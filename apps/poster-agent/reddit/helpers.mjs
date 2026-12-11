@@ -7,6 +7,29 @@
 export const rand = (min, max) => Math.floor(min + Math.random() * (max - min));
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** page.goto that survives ONE slow load.
+ *
+ *  2026-12-11: a comment job failed because r/rockstar did not reach
+ *  DOMContentLoaded within 45s — twice in a row in the same run — yet the same
+ *  page loaded in 7s minutes later and the account's next jobs were fine. A
+ *  single timeout was enough to fail the whole job. Navigation never posts
+ *  anything, so it is always safe to stop the load and try once more.
+ *
+ *  Only a TIMEOUT is retried; any other navigation error is thrown as before. */
+export async function gotoWithRetry(page, url, log = () => {}, { timeout = 45000, waitUntil = 'domcontentloaded' } = {}) {
+  try {
+    return await page.goto(url, { waitUntil, timeout });
+  } catch (e) {
+    if (!/timeout/i.test(e?.message || '')) throw e;
+    log(`navigation timed out after ${Math.round(timeout / 1000)}s (${url}) — trying once more.`);
+    // No window.stop() first: on a page stuck loading, page.evaluate itself
+    // hangs until the protocol timeout (measured: 3 min). The second goto
+    // replaces the stuck load on its own.
+    await sleep(rand(3000, 7000));
+    return page.goto(url, { waitUntil, timeout });
+  }
+}
+
 /** Fisher-Yates, returning a new array.
  *
  *  Used for the ORDER OF RECOVERY when a search route fails. The route the plan

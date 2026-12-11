@@ -370,6 +370,24 @@ export function createStore({ db, FieldValue, Timestamp }) {
       await ref.update({ firstVisitTrace, updatedAt: FieldValue.serverTimestamp() }).catch(() => {});
     },
 
+    /** A failed posting job's evidence — its last log lines and, when one was
+     *  taken, a screenshot plus where the page was — kept in
+     *  jobs/{id}/evidence/failure, NOT on the job: the web app reads hundreds
+     *  of job docs at a time and must not pull screenshots with them. Read it
+     *  with tools/job-evidence.mjs. A record, never allowed to fail the job. */
+    async saveFailureEvidence(ref, logTail, evidence) {
+      if (!(Array.isArray(logTail) && logTail.length) && !evidence) return;
+      await ref
+        .collection('evidence')
+        .doc('failure')
+        .set({
+          logTail: Array.isArray(logTail) ? [...logTail] : [],
+          ...(evidence || {}),
+          at: FieldValue.serverTimestamp(),
+        })
+        .catch(() => {});
+    },
+
     /** In a transaction: a job an operator cancelled stays cancelled — a run that
      *  then breaks must not turn the record into "failed". */
     async failJob(ref, error, approachTrace) {

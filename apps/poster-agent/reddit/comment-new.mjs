@@ -16,6 +16,7 @@
 
 import {
   rand,
+  gotoWithRetry,
   sleep,
   deepQueryHandle,
   waitForDeepVisible,
@@ -111,7 +112,7 @@ async function ensureOnThread(page, threadUrl, redditPostId, log) {
   }
   const url = toWwwReddit(threadUrl);
   log(`loading thread fresh: ${url}`);
-  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await gotoWithRetry(page, url, log);
   await sleep(rand(1500, 3200));
   const ok = await page.evaluate((id) => document.location.href.includes(id), redditPostId).catch(() => false);
   if (!ok) throw new Error(`ABORT: not on the expected thread (${redditPostId}).`);
