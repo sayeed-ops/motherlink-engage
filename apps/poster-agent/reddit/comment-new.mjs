@@ -57,19 +57,51 @@ async function isLoggedIn(page) {
     .catch(() => false);
 }
 
-async function readLoggedInUser(page) {
+// Where the handle is read from, strongest first. 2026-12-12: a live comment
+// aborted with "profile reads as flydotio" — Fly.io's advertiser account — on a
+// thread whose screenshot shows the right account logged in. The old reader took
+// the FIRST community-author-flair[username] anywhere on the page, and that
+// component is the author-flair badge, which a post header (an ad's included)
+// can carry too. Now:
+//   - anything inside an ad is ignored;
+//   - the two current-user-only components are trusted first;
+//   - community-author-flair only counts in the right rail ("your flair here").
+// Every reading carries where it was found, so a mismatch says what it read.
+export const AD_CONTAINERS =
+  'shreddit-ad-post, shreddit-comments-page-ad, shreddit-comment-tree-ad, shreddit-sidebar-ad, [is-promoted="true"], [promoted="true"]';
+
+export async function readLoggedInUser(page) {
   try {
-    return await page.evaluate(() => {
-      for (const sel of ['after-login-toast-dispatcher[username]', 'achievements-entrypoint[username]', 'community-author-flair[username]']) {
-        const el = document.querySelector(sel);
-        const v = el && el.getAttribute('username');
-        if (v) return v;
-      }
-      return '';
-    });
+    return await page.evaluate((adSel) => {
+      const where = (el) => {
+        const out = [];
+        for (let n = el, i = 0; n && i < 5; n = n.parentElement, i++) out.push(n.tagName.toLowerCase() + (n.id ? '#' + n.id : ''));
+        return out.join('<');
+      };
+      const read = (sel, strong) =>
+        [...document.querySelectorAll(sel)]
+          .filter((el) => !el.closest(adSel))
+          .map((el) => ({ name: el.getAttribute('username') || '', strong, where: where(el) }))
+          .filter((r) => r.name);
+      return [
+        ...read('after-login-toast-dispatcher[username]', true),
+        ...read('achievements-entrypoint[username]', true),
+        ...read('#right-sidebar-container community-author-flair[username], aside community-author-flair[username]', false),
+      ];
+    }, AD_CONTAINERS);
   } catch {
-    return '';
+    return [];
   }
+}
+
+/** The handle to trust out of readLoggedInUser's readings: a strong reading
+ *  wins over a weak one; within a tier, the expected name wins if present. */
+export function pickLoggedInUser(readings, expectedUsername) {
+  const want = String(expectedUsername || '').toLowerCase();
+  const tier = readings.some((r) => r.strong) ? readings.filter((r) => r.strong) : readings;
+  if (!tier.length) return { who: '', readings };
+  const match = tier.find((r) => r.name.toLowerCase() === want);
+  return { who: (match || tier[0]).name, readings };
 }
 
 // lenient=true (dry-run) softens a username mismatch to a warning; lenient=false
@@ -79,13 +111,14 @@ async function verifyLoggedInUser(page, expectedUsername, log, lenient) {
     // Signed out: flag the account like a human check, so it stops and Engage shows it.
     throw new HumanCheckError({ reason: 'logged out', url: page.url(), text: 'No account appears logged in on new Reddit (no composer or account button).' });
   }
-  const who = await readLoggedInUser(page);
+  const { who, readings } = pickLoggedInUser(await readLoggedInUser(page), expectedUsername);
   if (!who) {
     log('NOTE: logged in, but new reddit hides the handle behind the account menu — relying on the AdsPower profile pinning for account identity.');
     return;
   }
   if (expectedUsername && who.toLowerCase() !== String(expectedUsername).toLowerCase()) {
-    const msg = `profile reads as "${who}", expected "${expectedUsername}"`;
+    const seen = readings.map((r) => `${r.name} (${r.strong ? 'user' : 'flair'} @ ${r.where})`).join('; ');
+    const msg = `profile reads as "${who}", expected "${expectedUsername}" [read: ${seen}]`;
     if (lenient) {
       log(`WARNING (dry-run): ${msg} — continuing.`);
       return;
