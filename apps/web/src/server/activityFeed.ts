@@ -400,6 +400,26 @@ export async function listActivity(
 
 // ---- One row's detail, fetched when it is opened ----
 
+/** What the agent saved when a comment or reply job failed (jobs/{id}/evidence/
+ *  failure, written by apps/poster-agent/failure-evidence.mjs, deleted by a TTL
+ *  policy 14 days on): the screenshot as a data URL, where the page was, any
+ *  dialog text and the last log lines. Only read when a row's Details opens, so
+ *  the list itself never pulls screenshots. */
+async function failureEvidence(jobRef: FirebaseFirestore.DocumentReference): Promise<Record<string, unknown> | null> {
+  const ev = await jobRef.collection('evidence').doc('failure').get().catch(() => null);
+  if (!ev?.exists) return null;
+  const e = ev.data() as Record<string, unknown>;
+  const shot = e.screenshot as { toString?: (enc: string) => string } | undefined;
+  const at = e.at as { toMillis?: () => number } | undefined;
+  return {
+    screenshot: shot && typeof shot.toString === 'function' ? `data:image/jpeg;base64,${shot.toString('base64')}` : null,
+    url: typeof e.url === 'string' ? e.url : '',
+    dialogs: Array.isArray(e.dialogs) ? e.dialogs.map(String) : [],
+    logTail: Array.isArray(e.logTail) ? e.logTail.map(String) : [],
+    atMs: at?.toMillis?.() ?? null,
+  };
+}
+
 export async function activityDetail(caller: Caller, key: string): Promise<Record<string, unknown> | null> {
   if (key.startsWith('job:')) {
     const snap = await adminDb().collection('jobs').doc(key.slice(4)).get();
@@ -416,6 +436,7 @@ export async function activityDetail(caller: Caller, key: string): Promise<Recor
     }
     return {
       kind: 'approach',
+      evidence: j.status === 'failed' ? await failureEvidence(snap.ref) : null,
       approachPlan: normalizeApproachPlan(j.approachPlan),
       approachTrace: normalizeApproachTrace(j.approachTrace),
       browse: { plan: normalizeBrowsePlan(j.browsePlan), trace: normalizeWarmupTrace(j.browseTrace), skipped: normalizeLeadSkip(j.browseMeta) },

@@ -87,6 +87,46 @@ const dur = (a: number, b: number) => {
 const canMarkRemoved = (r: ActivityRow) =>
   r.key.startsWith('job:') && r.status === 'done' && (r.type === 'warmup-comment' || r.type === 'project-comment') && !!r.subreddit;
 
+type Evidence = { screenshot: string | null; url: string; dialogs: string[]; logTail: string[]; atMs: number | null };
+
+/** A failed comment/reply: what was on screen when it broke (kept 14 days). */
+function FailureEvidence({ evidence }: { evidence: Evidence }) {
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      {evidence.screenshot ? (
+        <a href={evidence.screenshot} target="_blank" rel="noopener noreferrer" title="Open full size">
+          {/* eslint-disable-next-line @next/next/no-img-element -- a data URL, not an optimisable asset */}
+          <img
+            src={evidence.screenshot}
+            alt="What the browser showed when it failed"
+            style={{ maxWidth: '100%', maxHeight: 420, border: '1px solid var(--border, #ddd)', borderRadius: 6, display: 'block' }}
+          />
+        </a>
+      ) : (
+        <p className="text-faint small" style={{ margin: 0 }}>No screenshot was saved for this failure.</p>
+      )}
+      <p className="text-faint small" style={{ margin: 0, wordBreak: 'break-all' }}>
+        Screen when it failed{evidence.url ? `: ${evidence.url}` : ''} · kept 14 days
+      </p>
+      {evidence.dialogs.length > 0 && (
+        <p className="small text-warning" style={{ margin: 0 }}>
+          Pop-up on screen: {evidence.dialogs.join(' · ')}
+        </p>
+      )}
+      {evidence.logTail.length > 0 && (
+        <details className="small">
+          <summary className="text-dim" style={{ cursor: 'pointer' }}>
+            Agent log ({evidence.logTail.length} lines)
+          </summary>
+          <pre className="text-faint" style={{ whiteSpace: 'pre-wrap', margin: '6px 0 0' }}>
+            {evidence.logTail.join('\n')}
+          </pre>
+        </details>
+      )}
+    </div>
+  );
+}
+
 function Detail({ row, onRemoved }: { row: ActivityRow; onRemoved: (reason: HoldReason) => void }) {
   const [marking, setMarking] = useState(false);
   const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
@@ -162,6 +202,7 @@ function Detail({ row, onRemoved }: { row: ActivityRow; onRemoved: (reason: Hold
       {detail?.kind === 'warmup' && (
         <WarmupLoopView plan={detail.plan as WarmupLoopPlan} trace={detail.trace as WarmupTrace} day={(detail.day as number) ?? undefined} compact />
       )}
+      {detail?.kind === 'approach' && !!detail.evidence && <FailureEvidence evidence={detail.evidence as Evidence} />}
       {detail?.kind === 'approach' && (
         <ApproachPlanView
           plan={detail.approachPlan as never}
