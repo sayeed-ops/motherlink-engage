@@ -1,6 +1,12 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-11 · everything below is **in production** (main = this note's commit). The 11 Dec change is in the agent: run UPDATE.bat on the server to get it._
+_Last updated 2026-12-14 · everything below is **in production** (main = this note's commit). The 11–13 Dec agent changes need UPDATE.bat on the server._
+
+## The account check before a comment ignores ads (new — 13 Dec, agent)
+- Before posting, the agent checks the right account is signed in. On 12 Dec it read the name of an advertiser (Fly.io) from an ad on the thread instead, and refused to post. It now ignores ads and only trusts the parts of the page that always show your own name. A real wrong account is still caught.
+
+## Failed comments show their screenshot in Activity (new — 13 Dec)
+- Activity → a failed comment or reply → **Details** now shows the screenshot of what the browser showed when it failed (click for full size), the page address, any pop-up that was on screen, and the agent's last log lines (folded). Kept 14 days.
 
 ## Slow pages get a second try; failed comments leave a screenshot (new — 11 Dec, agent)
 - If a Reddit page takes too long to open on the way to a comment, the agent now waits a few seconds and tries once more instead of giving up on the comment. A slow r/rockstar page cost a comment this way on 11 Dec.
