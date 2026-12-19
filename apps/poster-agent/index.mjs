@@ -30,7 +30,7 @@ import { runPlan } from './reddit/executor.mjs';
 import { WARMUP_TYPES, COMMENT_TYPES, LEAD_TYPES, FIRST_VISIT_TYPES } from './reddit/actions.mjs';
 import { readRecentCommunities } from './reddit/shortcuts.mjs';
 import { composeApproachPlan, describePlan } from './reddit/plan.mjs';
-import { autoHandleDialogs, deepQueryHandle, CancelledError, HumanCheckError } from './reddit/helpers.mjs';
+import { autoHandleDialogs, deepQueryHandle, CancelledError, HumanCheckError, humanClickHandle, typeChar, quietInspector } from './reddit/helpers.mjs';
 import { postToShopify } from './shopify/post.mjs';
 import { openTaskTab } from './tabs.mjs';
 import { firstDifference, sameText } from './typing.mjs';
@@ -202,11 +202,14 @@ function toOldReddit(url) {
   }
 }
 async function typeHuman(page, selector, text) {
-  await page.waitForSelector(selector, { visible: true, timeout: 20000 });
-  await page.click(selector);
+  const field = await page.waitForSelector(selector, { visible: true, timeout: 20000 });
+  // A travelling pointer, not Puppeteer's jump-click (see humanMoveTo).
+  const c = await humanClickHandle(page, field, { padX: [12, 40], padY: [8, 16] }).catch(() => ({ ok: false }));
+  if (!c.ok) await page.click(selector);
   await sleep(rand(300, 900));
   for (const ch of text) {
-    await page.type(selector, ch, { delay: rand(35, 110) });
+    await page.focus(selector).catch(() => {});
+    await typeChar(page, ch, { delay: rand(35, 110) });
     if (Math.random() < 0.04) await sleep(rand(250, 800));
   }
 }
@@ -229,7 +232,7 @@ async function loggedInUser(page) {
 async function postComment({ wsEndpoint, threadUrl, redditPostId, expectedUsername, body, jc }) {
   const log = jc.log;
   const shot = `last-attempt-${jc.jobId}.png`;
-  const browser = await puppeteer.connect({ browserWSEndpoint: wsEndpoint, defaultViewport: null, protocolTimeout: 120000 });
+  const browser = await quietInspector(await puppeteer.connect({ browserWSEndpoint: wsEndpoint, defaultViewport: null, protocolTimeout: 120000 }));
   try {
     // This job's Reddit tab — never whatever happened to be first (tabs.mjs).
     const page = await openTaskTab(browser, { profileId: jc?.job?.adsPowerProfileId ?? 'unknown-profile', platform: 'reddit', log });
@@ -308,7 +311,8 @@ async function postComment({ wsEndpoint, threadUrl, redditPostId, expectedUserna
     }
     log('submitting…');
     await sleep(rand(300, 800));
-    await submitBtn.click().catch(() => {});
+    const sc = await humanClickHandle(page, submitBtn, { padX: [8, 24], padY: [6, 12] }).catch(() => ({ ok: false }));
+    if (!sc.ok) await submitBtn.click().catch(() => {});
     await sleep(rand(2500, 4000));
     let stillFull = await page.$eval(sel, (el) => el.value.trim().length > 0).catch(() => true);
     if (stillFull) {
@@ -488,7 +492,7 @@ function parseSubscribedCommunities() {
 
 async function captureFollowedSubreddits({ wsEndpoint, jc }) {
   const log = jc?.log ?? rootLog;
-  const browser = await puppeteer.connect({ browserWSEndpoint: wsEndpoint, defaultViewport: null, protocolTimeout: 120000 });
+  const browser = await quietInspector(await puppeteer.connect({ browserWSEndpoint: wsEndpoint, defaultViewport: null, protocolTimeout: 120000 }));
   try {
     // This job's Reddit tab — never whatever happened to be first (tabs.mjs).
     const page = await openTaskTab(browser, { profileId: jc?.job?.adsPowerProfileId ?? 'unknown-profile', platform: 'reddit', log });
@@ -504,7 +508,8 @@ async function captureFollowedSubreddits({ wsEndpoint, jc }) {
     if (read.found && !read.subs.length) {
       const toggle = await deepQueryHandle(page, ['summary[aria-controls="communities_section"]'], { visibleOnly: false }).catch(() => null);
       if (toggle) {
-        await toggle.click().catch(() => {});
+        const tc = await humanClickHandle(page, toggle).catch(() => ({ ok: false }));
+        if (!tc.ok) await toggle.click().catch(() => {});
         await sleep(rand(700, 1600));
         read = await page.evaluate(parseSubscribedCommunities).catch(() => ({ found: false, subs: [] }));
       }
@@ -540,7 +545,7 @@ async function captureAccountStats({ wsEndpoint, username, accountId, jc }) {
   if (!username) return null; // no profile to visit without a handle
   const log = jc?.log ?? rootLog;
   const postSurface = jc?.postSurface ?? POST_SURFACE_DEFAULT;
-  const browser = await puppeteer.connect({ browserWSEndpoint: wsEndpoint, defaultViewport: null, protocolTimeout: 120000 });
+  const browser = await quietInspector(await puppeteer.connect({ browserWSEndpoint: wsEndpoint, defaultViewport: null, protocolTimeout: 120000 }));
   try {
     // This job's Reddit tab — never whatever happened to be first (tabs.mjs).
     const page = await openTaskTab(browser, { profileId: jc?.job?.adsPowerProfileId ?? 'unknown-profile', platform: 'reddit', log });
@@ -672,7 +677,7 @@ function shouldCaptureStats(account, nowMs) {
 // see reddit/actions.mjs for why that set must keep having no exceptions.
 async function postViaNewReddit({ wsEndpoint, job, allow = null, jc }) {
   const log = jc.log;
-  const browser = await puppeteer.connect({ browserWSEndpoint: wsEndpoint, defaultViewport: null, protocolTimeout: 120000 });
+  const browser = await quietInspector(await puppeteer.connect({ browserWSEndpoint: wsEndpoint, defaultViewport: null, protocolTimeout: 120000 }));
   let page = null;
   try {
     // This job's Reddit tab — never whatever happened to be first (tabs.mjs).
@@ -839,7 +844,7 @@ async function haltForHumanCheck(jc, job, e) {
 //      session degrades to "did less than planned" rather than throwing.
 async function runWarmupSession({ wsEndpoint, job, jc }) {
   const log = jc.log;
-  const browser = await puppeteer.connect({ browserWSEndpoint: wsEndpoint, defaultViewport: null, protocolTimeout: 120000 });
+  const browser = await quietInspector(await puppeteer.connect({ browserWSEndpoint: wsEndpoint, defaultViewport: null, protocolTimeout: 120000 }));
   try {
     // This job's Reddit tab — never whatever happened to be first (tabs.mjs).
     const page = await openTaskTab(browser, { profileId: jc?.job?.adsPowerProfileId ?? 'unknown-profile', platform: 'reddit', log });

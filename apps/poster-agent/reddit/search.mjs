@@ -36,6 +36,7 @@ import {
   humanScroll,
   humanClickHandle,
   humanTypeFocused,
+  selectAllFocused,
   waitForDeepVisible,
   waitForCommunityLink,
   deepQueryCommunityLink,
@@ -87,10 +88,7 @@ export async function findCommunityBySearch(page, query, subreddit, { start = 't
   if (!c.ok) return null;
   await sleep(rand(300, 900));
   // Replace whatever an earlier search left in the box.
-  const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
-  await page.keyboard.down(mod);
-  await page.keyboard.press('KeyA');
-  await page.keyboard.up(mod);
+  await selectAllFocused(page);
   await sleep(rand(120, 320));
   await humanTypeFocused(page, query);
 

@@ -218,7 +218,7 @@ async function hoverMainColumn(page, view) {
   // A hand resting on a mouse is never perfectly still.
   const x = Math.min(view.w - 4, Math.max(4, a.x + rand(-6, 7)));
   const y = Math.min(view.h - 4, Math.max(4, a.y + rand(-6, 7)));
-  await page.mouse.move(x, y, { steps: rand(4, 12) }).catch(() => {});
+  await humanMoveTo(page, x, y);
 }
 
 /** Scroll by `dy`, refusing to go past `maxY` (absolute scrollY). */
@@ -327,6 +327,23 @@ async function isInView(handle) {
     .catch(() => false);
 }
 
+/** Cover a long distance quickly with the wheel, the way a person flicks
+ *  through a page, instead of an instant jump (scrollIntoView / scrollTo is a
+ *  teleport no hand can do). Stops early once within `near` px; returns how far
+ *  is left. Falls back to nothing: the caller decides what to do with the rest. */
+async function flingBy(page, distance, measure, { near = 600, maxFlicks = 14 } = {}) {
+  let left = distance;
+  for (let i = 0; i < maxFlicks && Math.abs(left) > near; i++) {
+    const step = Math.sign(left) * Math.min(Math.abs(left) - near / 2, rand(900, 1600));
+    await scrollByBounded(page, step, null);
+    await sleep(rand(90, 260));
+    const next = await measure();
+    if (Math.abs(next - left) < 20) break; // the page did not move
+    left = next;
+  }
+  return left;
+}
+
 /** Scroll an element into view the way a person does — in a few paced increments
  *  rather than the instant jump scrollIntoView() gives. Anything more than a few
  *  screens away gets one jump to close the distance first (nobody hand-scrolls
@@ -349,9 +366,14 @@ export async function humanScrollToElement(page, handle, { target = 0.45, tolera
 
   let d = await delta();
   if (Math.abs(d) > 2400) {
-    await handle.evaluate((el) => el.scrollIntoView({ block: 'center' })).catch(() => {});
-    await sleep(rand(300, 700));
-    d = await delta();
+    d = await flingBy(page, d, delta);
+    // The wheel could not move it (pointer over something that does not
+    // scroll): the old jump, as a last resort.
+    if (Math.abs(d) > 2400) {
+      await handle.evaluate((el) => el.scrollIntoView({ block: 'center' })).catch(() => {});
+      await sleep(rand(300, 700));
+      d = await delta();
+    }
   }
   for (let i = 0; i < 10 && Math.abs(d) > tolerance; i++) {
     const stepPx = Math.sign(d) * Math.min(Math.abs(d), rand(180, 520));
@@ -416,7 +438,7 @@ export async function humanScrollPaneTo(page, handle, paneSelectors) {
   for (let i = 0; i < 8 && m && m.h > 0 && !inView(m); i++) {
     const want = (m.top + m.bottom) / 2 - (m.lo + m.hi) / 2;
     const dy = Math.sign(want) * Math.min(Math.abs(want), rand(160, 420));
-    await page.mouse.move(m.x + rand(-6, 7), (m.lo + m.hi) / 2 + rand(-60, 60), { steps: rand(5, 14) }).catch(() => {});
+    await humanMoveTo(page, m.x + rand(-6, 7), (m.lo + m.hi) / 2 + rand(-60, 60));
     await sleep(rand(120, 380));
     for (const tick of wheelDeltas(dy, m.mac ? 'trackpad' : 'notch')) {
       await page.mouse.wheel({ deltaY: tick.deltaY }).catch(() => {});
@@ -433,6 +455,42 @@ export async function humanScrollPaneTo(page, handle, paneSelectors) {
   await handle.evaluate((el) => el.scrollIntoView({ block: 'center' })).catch(() => {});
   await sleep(rand(300, 700));
   return inView(await measure());
+}
+
+/** Select everything in the focused field with the shortcut the PROFILE's
+ *  system uses — Cmd+A on a Mac profile, Ctrl+A otherwise. Going by the machine
+ *  the agent runs on (a Windows server) pressed Ctrl+A in browsers that say they
+ *  are Macs. */
+export async function selectAllFocused(page) {
+  const mac = await page
+    .evaluate(() => /mac/i.test((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || ''))
+    .catch(() => process.platform === 'darwin');
+  const mod = mac ? 'Meta' : 'Control';
+  await page.keyboard.down(mod);
+  await sleep(rand(40, 110));
+  await page.keyboard.press('KeyA');
+  await page.keyboard.up(mod);
+}
+
+// Characters a US keyboard only types with Shift held. Puppeteer sends them
+// with no Shift key at all, which a person cannot do: a bot test flagged "@
+// typed without a modifier" (deviceandbrowserinfo.com, 2026-12-19). Capitals,
+// "?" and "!" are in nearly every comment, so it would show everywhere.
+const SHIFTED = new Set([...'ABCDEFGHIJKLMNOPQRSTUVWXYZ~!@#$%^&*()_+{}|:"<>?']);
+export const needsShift = (ch) => SHIFTED.has(ch);
+
+/** Type one character into whatever has focus, holding Shift for it the way a
+ *  person does when the character needs it. `delay` is the key hold time. */
+export async function typeChar(page, ch, { delay = rand(35, 110) } = {}) {
+  if (!needsShift(ch)) return page.keyboard.type(ch, { delay });
+  await page.keyboard.down('Shift');
+  await sleep(rand(30, 90));
+  try {
+    await page.keyboard.type(ch, { delay });
+  } finally {
+    await sleep(rand(15, 60));
+    await page.keyboard.up('Shift');
+  }
 }
 
 /** Type into the currently-focused element, human-paced.
@@ -457,7 +515,7 @@ export async function humanTypeFocused(page, text) {
         await sleep(rand(120, 300));
       }
       for (const ch of lines[l]) {
-        await page.keyboard.type(ch, { delay: rand(35, 110) });
+        await typeChar(page, ch, { delay: rand(35, 110) });
         if (Math.random() < 0.04) await sleep(rand(250, 800)); // occasional think pause
       }
     }
@@ -790,6 +848,121 @@ export async function waitForDeepVisible(page, selectors, timeoutMs = 12000) {
  *  boundingBox(): CDP's box model returns null for slotted / shadow-hosted /
  *  zero-layout nodes, which is how the composer click loop ended up with
  *  "no usable boundingBox (null)" on every attempt. */
+// --- the inspector's stack-trace leak ----------------------------------------
+// Puppeteer turns on Chrome's Runtime domain in every tab and frame it attaches
+// to. From then on V8 records up to 200 call frames on EVERY error a page
+// creates (normally 10), so creating an error gets slower the deeper the call
+// stack is. A page can measure that: deviceandbrowserinfo.com throws errors at
+// depths 10…200 and flags the slope as "hasInconsistentTimingResolution". Our
+// tabs failed it every time; a tab opened by hand passed (2026-12-19).
+//
+// Runtime.setMaxCallStackSizeToCapture(0) puts the recording back; tested on
+// Wasim 3: flag false, and it holds across navigations in the same tab. It is
+// set on every session as it attaches and again whenever a new script context
+// appears (cheap, and covers a renderer swap), and newPage() waits for it so a
+// fresh tab is covered before its first page loads.
+
+const quietSessions = new WeakSet();
+const quietSend = (s) => s.send('Runtime.setMaxCallStackSizeToCapture', { size: 0 }).catch(() => {});
+
+function quietSession(s) {
+  if (!s || typeof s.send !== 'function' || quietSessions.has(s)) return;
+  quietSessions.add(s);
+  s.on('Runtime.executionContextCreated', () => quietSend(s));
+  quietSend(s);
+}
+
+/** Apply the fix above to a browser the agent has just connected to. */
+export async function quietInspector(browser) {
+  if (!browser || quietSessions.has(browser)) return browser;
+  quietSessions.add(browser);
+  const pages = await browser.pages().catch(() => []);
+  for (const p of pages) quietSession(p._client?.());
+  const conn = pages[0]?._client?.().connection?.();
+  if (conn) conn.on('sessionattached', quietSession);
+  browser.on('targetcreated', async (t) => {
+    const p = await t.page().catch(() => null);
+    if (p) quietSession(p._client?.());
+  });
+  const newPage = browser.newPage.bind(browser);
+  browser.newPage = async (...args) => {
+    const p = await newPage(...args);
+    const s = p._client?.();
+    quietSession(s);
+    if (s) await quietSend(s);
+    return p;
+  };
+  await Promise.all(pages.map((p) => (p._client ? quietSend(p._client()) : null)));
+  return browser;
+}
+
+// --- mouse paths -------------------------------------------------------------
+// A person's pointer travels to a target: a slightly curved path, fast in the
+// middle and slow at both ends, a few pixels of wobble, now and then a small
+// overshoot that is corrected. Puppeteer's own move is a single jump (or, with
+// `steps`, a straight line sent all at once), and a bot test flagged exactly
+// that as "suspicious client-side behaviour" (deviceandbrowserinfo.com,
+// 2026-12-19). Every pointer move in the agent goes through humanMoveTo.
+
+const mousePos = new WeakMap();
+
+/** The points of one movement from `from` to `to`, each with the wait before it
+ *  (ms). Pure, so it can be tested. */
+export function mousePath(from, to, rnd = Math.random) {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 2) return [{ x: to.x, y: to.y, waitMs: 0 }];
+  // Fitts-like: longer moves take longer, but not proportionally.
+  const duration = 160 + 120 * Math.log2(dist / 25 + 1) + rnd() * 140;
+  const steps = Math.max(6, Math.min(70, Math.round(duration / (10 + rnd() * 8))));
+  // A gentle bow to one side, scaled to the distance.
+  const nx = -dy / dist;
+  const ny = dx / dist;
+  const bow = (rnd() - 0.5) * Math.min(0.3 * dist, 120);
+  const c1 = { x: from.x + dx * 0.3 + nx * bow, y: from.y + dy * 0.3 + ny * bow };
+  const c2 = { x: from.x + dx * 0.7 + nx * bow * 0.6, y: from.y + dy * 0.7 + ny * bow * 0.6 };
+  // Sometimes overshoot a little and come back.
+  const overshoot = dist > 250 && rnd() < 0.25;
+  const end = overshoot ? { x: to.x + (dx / dist) * (3 + rnd() * 6), y: to.y + (dy / dist) * (3 + rnd() * 6) } : to;
+  const ease = (t) => t * t * t * (10 - 15 * t + 6 * t * t); // minimum-jerk
+  const pts = [];
+  for (let i = 1; i <= steps; i++) {
+    const t = ease(i / steps);
+    const u = 1 - t;
+    let x = u * u * u * from.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * end.x;
+    let y = u * u * u * from.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * end.y;
+    if (i < steps) {
+      x += (rnd() - 0.5) * 1.2;
+      y += (rnd() - 0.5) * 1.2;
+    }
+    pts.push({ x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, waitMs: Math.round(duration / steps) });
+  }
+  if (overshoot) {
+    pts.push({ x: to.x + (rnd() - 0.5), y: to.y + (rnd() - 0.5), waitMs: 60 + Math.round(rnd() * 90) });
+    pts.push({ x: to.x, y: to.y, waitMs: 20 + Math.round(rnd() * 40) });
+  } else {
+    pts[pts.length - 1] = { x: to.x, y: to.y, waitMs: pts[pts.length - 1].waitMs };
+  }
+  return pts;
+}
+
+/** Move the pointer to (x, y) along a human path. The start is where this
+ *  module last left the pointer; on a fresh page, somewhere plausible. */
+export async function humanMoveTo(page, x, y) {
+  let from = mousePos.get(page);
+  if (!from) {
+    const v = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight })).catch(() => ({ w: 1280, h: 800 }));
+    from = { x: Math.round(v.w * (0.3 + Math.random() * 0.4)), y: Math.round(v.h * (0.3 + Math.random() * 0.4)) };
+    await page.mouse.move(from.x, from.y).catch(() => {});
+  }
+  for (const p of mousePath(from, { x, y })) {
+    if (p.waitMs) await sleep(p.waitMs);
+    await page.mouse.move(p.x, p.y).catch(() => {});
+  }
+  mousePos.set(page, { x, y });
+}
+
 export async function elementRect(handle) {
   return handle
     .evaluate((el) => {
@@ -861,7 +1034,7 @@ export async function humanClickHandle(page, handle, { padX = [24, 60], padY = [
       { px: x, py: y }
     )
     .catch(() => '?');
-  await page.mouse.move(x, y).catch(() => {});
+  await humanMoveTo(page, x, y);
   await sleep(rand(60, 160));
   await page.mouse.click(x, y, { delay: rand(45, 110) }).catch(() => {});
   return { ok: true, rect: r, hit, x, y };
@@ -1352,7 +1525,10 @@ export function withTimeout(promise, ms, label = 'step') {
 export async function startReadingAtTop(page, { log = () => {}, label = 'read', threshold = 250 } = {}) {
   const y = await page.evaluate(() => window.scrollY).catch(() => 0);
   if (y < threshold) return { reset: false, from: Math.round(y) };
-  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' })).catch(() => {});
+  // Flick back up with the wheel; jump only if the wheel did not get there.
+  const scrollY = () => page.evaluate(() => -window.scrollY).catch(() => 0);
+  const left = await flingBy(page, -y, scrollY, { near: 80 });
+  if (Math.abs(left) > threshold) await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' })).catch(() => {});
   await sleep(rand(700, 1500));
   log(`${label}: the page opened ${Math.round(y)}px down (a reused tab or the site's "where you left off") — starting from the top.`);
   return { reset: true, from: Math.round(y) };

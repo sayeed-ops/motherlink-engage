@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import puppeteer from 'puppeteer-core';
+import { quietInspector } from './reddit/helpers.mjs';
 import ExcelJS from 'exceljs';
 
 const QUERY = process.argv[2] || 'best apple in the world';
@@ -152,7 +153,7 @@ console.log(`    profile ${profileId} (“${profileName}”)`);
 
 console.log('3/5 Opening the profile…');
 const started = await ads('GET', `/api/v1/browser/start?user_id=${profileId}&open_tabs=1`);
-const browser = await puppeteer.connect({ browserWSEndpoint: started.ws.puppeteer, defaultViewport: null });
+const browser = await quietInspector(await puppeteer.connect({ browserWSEndpoint: started.ws.puppeteer, defaultViewport: null }));
 const userAgent = await browser.userAgent();
 console.log(`    device: ${/Mobile|Android|iPhone/i.test(userAgent) ? 'MOBILE — results will lack direct links' : 'desktop'} (${userAgent.match(/\(([^)]+)\)/)?.[1] || userAgent})`);
 

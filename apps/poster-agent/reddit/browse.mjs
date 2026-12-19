@@ -28,6 +28,7 @@ import {
   humanClickHandle,
   humanScrollToElement,
   humanTypeFocused,
+  selectAllFocused,
   readableScrollLimit,
   startReadingAtTop,
   deepQueryHandle,
@@ -235,10 +236,7 @@ async function viaTitleSearch(page, redditPostId, query, ctx) {
   if (!c.ok) return false;
   await sleep(rand(300, 900));
   // Replace whatever a previous search left in the box.
-  const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
-  await page.keyboard.down(mod);
-  await page.keyboard.press('KeyA');
-  await page.keyboard.up(mod);
+  await selectAllFocused(page);
   await sleep(rand(150, 400));
   await humanTypeFocused(page, query);
   await humanPause();

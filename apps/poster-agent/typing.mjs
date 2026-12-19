@@ -23,7 +23,7 @@
 // repairs it with an exact re-insert — also focus-guarded — or refuses to post.
 // ════════════════════════════════════════════════════════════════════════════
 
-import { rand, sleep } from './reddit/helpers.mjs';
+import { rand, sleep, typeChar } from './reddit/helpers.mjs';
 
 /**
  * Text as it should compare: the same letters, digits AND punctuation, with
@@ -205,7 +205,7 @@ export async function guardedType(page, text, { isFocused, refocus, dismissOverl
     // against a 30–110 ms keystroke.
     for (const ch of u.text) {
       await ensureFocus();
-      await page.keyboard.type(ch, { delay: rand(30, 110) });
+      await typeChar(page, ch, { delay: rand(30, 110) });
       if ('.!?'.includes(ch) && Math.random() < 0.35) await sleep(rand(400, 1300));
     }
     if (Math.random() < 0.06) await sleep(rand(300, 1000)); // a pause between words

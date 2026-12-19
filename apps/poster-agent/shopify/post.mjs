@@ -32,6 +32,7 @@ import {
   rand,
   sleep,
   withTimeout,
+  quietInspector,
 } from '../reddit/helpers.mjs';
 import { openTaskTab } from '../tabs.mjs';
 import { firstDifference, guardedInsert, guardedType, restoreOtherFields, sameText, snapshotOtherFields, TypingAborted } from '../typing.mjs';
@@ -487,7 +488,7 @@ const STEPS = { open_board: openBoard, find_topic: findTopic, open_topic: openTo
  * Returns { ok, dryRun, permalink, trace }; throws with `.trace` attached.
  */
 export async function postToShopify({ puppeteer, wsEndpoint, job, jc }) {
-  const browser = await puppeteer.connect({ browserWSEndpoint: wsEndpoint, defaultViewport: null, protocolTimeout: 120_000 });
+  const browser = await quietInspector(await puppeteer.connect({ browserWSEndpoint: wsEndpoint, defaultViewport: null, protocolTimeout: 120_000 }));
   const trace = [];
   try {
     // This job's Shopify Community tab — never whatever happened to be first,
