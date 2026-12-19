@@ -1,6 +1,15 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-14 · everything below is **in production** (main = this note's commit). The 11–13 Dec agent changes need UPDATE.bat on the server._
+_Last updated 2026-12-19 · everything below is **in production** (main = this note's commit). The 19 Dec agent changes need UPDATE.bat on the server._
+
+## The agent passes a strict bot test (new — 19 Dec, agent)
+- We tested the agent on deviceandbrowserinfo.com, a public test that checks whether a browser is being driven by a program. Before, it said "You are a bot" for three reasons. All three are fixed; Wasim 8 now passes both of its tests, the same as a browser opened by hand.
+- **The mouse moves like a hand.** It used to jump straight onto a button. It now travels there along a slightly curved path, slower at the start and end, sometimes overshooting a little. This applies to every click: Join, upvote, the comment box, Submit, search results.
+- **Shift is pressed for capitals and symbols.** The agent typed capitals, "?", "!" and "@" without ever pressing Shift, which a real keyboard cannot do. Comments and searches now hold Shift for them.
+- **A hidden timing signal is gone.** Being connected to the browser made it record extra detail on every page error, which a page can measure. The agent now switches that off in every tab.
+- **Select-all matches the profile.** Clearing the search box used Ctrl+A because the server runs Windows, even in profiles that present as a Mac. It now uses Cmd+A on Mac profiles.
+- **Long scrolls are scrolled, not jumped.** Going back to the top of a post, or to something far down the page, now flicks the mouse wheel instead of jumping there instantly.
+- We do not know whether Reddit runs checks like these; the agent now passes them either way.
 
 ## The account check before a comment ignores ads (new — 13 Dec, agent)
 - Before posting, the agent checks the right account is signed in. On 12 Dec it read the name of an advertiser (Fly.io) from an ad on the thread instead, and refused to post. It now ignores ads and only trusts the parts of the page that always show your own name. A real wrong account is still caught.
