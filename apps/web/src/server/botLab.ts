@@ -4,6 +4,7 @@
 //
 //   Google reCAPTCHA v3 — a 0.0 (bot) … 1.0 (human) score per action.
 //   Castle (free plan)  — Filter API: bot score, policy action, signals.
+//   Cloudflare Turnstile (invisible) — pass/fail only; no score.
 //
 // Each is optional: with no keys it is reported as "not configured" and the
 // rest still runs. The page is off in production unless BOT_LAB_ENABLED=1, so
@@ -13,6 +14,7 @@
 // operator keeps outside the repo:
 //   ~/.config/motherlink-engage/recaptcha.env  RECAPTCHA_SITE_KEY=…  RECAPTCHA_SECRET=…
 //   ~/.config/motherlink-engage/castle.env     CASTLE_PUBLISHABLE_KEY=…  CASTLE_API_SECRET=…
+//   ~/.config/motherlink-engage/turnstile.env  TURNSTILE_SITE_KEY=…  TURNSTILE_SECRET=…
 //   ~/.config/motherlink-engage/webdecoy.env   WEBDECOY_AID=…  WEBDECOY_SID=…  WEBDECOY_ENDPOINT=…
 // (WebDecoy reports only to its own dashboard: Detections / Requests.)
 import 'server-only';
@@ -44,12 +46,15 @@ export type BotLabKeys = {
   castlePk: string;
   castleSecret: string;
   webdecoy: { aid: string; sid: string; endpoint: string };
+  turnstileSite: string;
+  turnstileSecret: string;
 };
 
 export function botLabKeys(): BotLabKeys {
   const r = fileVars('recaptcha.env');
   const c = fileVars('castle.env');
   const w = fileVars('webdecoy.env');
+  const t = fileVars('turnstile.env');
   const pick = (k: string, f: Record<string, string>) => String(process.env[k] || f[k] || '').trim();
   return {
     recaptchaSite: pick('RECAPTCHA_SITE_KEY', r),
@@ -57,6 +62,8 @@ export function botLabKeys(): BotLabKeys {
     castlePk: pick('CASTLE_PUBLISHABLE_KEY', c),
     castleSecret: pick('CASTLE_API_SECRET', c),
     webdecoy: { aid: pick('WEBDECOY_AID', w), sid: pick('WEBDECOY_SID', w), endpoint: pick('WEBDECOY_ENDPOINT', w) },
+    turnstileSite: pick('TURNSTILE_SITE_KEY', t),
+    turnstileSecret: pick('TURNSTILE_SECRET', t),
   };
 }
 
@@ -80,6 +87,29 @@ export async function verifyRecaptcha(secret: string, token: string, ip?: string
       action: typeof j.action === 'string' ? j.action : undefined,
       hostname: typeof j.hostname === 'string' ? j.hostname : undefined,
       errors: Array.isArray(j['error-codes']) ? (j['error-codes'] as unknown[]).map(String) : undefined,
+    };
+  } catch (e) {
+    return { ok: false, errors: [String((e as Error)?.message || e).slice(0, 200)] };
+  }
+}
+
+export type TurnstileResult = { ok: boolean; hostname?: string; action?: string; errors?: string[] };
+
+/** Cloudflare Turnstile siteverify. Turnstile gives no score: a token passes or it does not. */
+export async function verifyTurnstile(secret: string, token: string, ip?: string): Promise<TurnstileResult> {
+  if (!token) return { ok: false, errors: ['no-token'] };
+  // The page sends "ERR:<code>" when the widget itself failed (Turnstile's client error code).
+  if (token.startsWith('ERR:')) return { ok: false, errors: ['widget ' + token.slice(4, 120)] };
+  try {
+    const body = new URLSearchParams({ secret, response: token });
+    if (ip) body.set('remoteip', ip);
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body, signal: AbortSignal.timeout(15000) });
+    const j = (await res.json()) as Record<string, unknown>;
+    return {
+      ok: j.success === true,
+      hostname: typeof j.hostname === 'string' ? j.hostname : undefined,
+      action: typeof j.action === 'string' ? j.action : undefined,
+      errors: Array.isArray(j['error-codes']) && (j['error-codes'] as unknown[]).length ? (j['error-codes'] as unknown[]).map(String) : undefined,
     };
   } catch (e) {
     return { ok: false, errors: [String((e as Error)?.message || e).slice(0, 200)] };
@@ -151,6 +181,8 @@ export function labVerdict(input: {
   recaptcha: { join?: RecaptchaResult; comment?: RecaptchaResult } | null;
   castle: CastleResult | null;
   local: LabLocal;
+  botd?: { bot: boolean; botKind?: string; error?: string } | null;
+  turnstile?: TurnstileResult | null;
 }) {
   const details: Record<string, boolean> = {};
   const scores: Record<string, number> = {};
@@ -171,6 +203,8 @@ export function labVerdict(input: {
     details.castleChallenged = c.action === 'challenge';
     for (const s of c.signals || []) if (/bot|headless|automation|spoof|tamper/i.test(s)) details[`castle_${s}`] = true;
   }
+  if (input.botd && !input.botd.error) details[`botd${input.botd.botKind ? '_' + input.botd.botKind : ''}`] = input.botd.bot;
+  if (input.turnstile) details.turnstileFailed = !input.turnstile.ok;
   const l = input.local;
   details.untrustedEvents = (l.untrusted || 0) > 0;
   details.clickWithoutMouseMove = (l.clicksWithoutMove || 0) > 0;

@@ -1,7 +1,7 @@
 // POST /bot-lab/verify — the test page sends its detector tokens and its own
 // measurements; this asks reCAPTCHA and Castle, and returns one verdict in the
 // same {isBot, details} shape deviceandbrowserinfo uses. See src/server/botLab.ts.
-import { botLabEnabled, botLabKeys, castleFilter, labVerdict, verifyRecaptcha, type LabLocal } from '@/server/botLab';
+import { botLabEnabled, botLabKeys, castleFilter, labVerdict, verifyRecaptcha, verifyTurnstile, type LabLocal } from '@/server/botLab';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,6 +15,8 @@ export async function POST(req: Request) {
     castle?: string;
     ip?: string;
     local?: Record<string, unknown>;
+    botd?: { bot?: unknown; botKind?: unknown; error?: unknown };
+    turnstile?: string;
   };
   const keys = botLabKeys();
   const ipRaw = String(body.ip || '').trim();
@@ -23,7 +25,7 @@ export async function POST(req: Request) {
   const local: LabLocal = {};
   for (const [k, v] of Object.entries(body.local || {})) if (typeof v === 'number' && Number.isFinite(v)) local[k.slice(0, 40)] = v;
 
-  const [join, comment, castle] = await Promise.all([
+  const [join, comment, castle, turnstile] = await Promise.all([
     keys.recaptchaSecret && body.recaptcha?.join ? verifyRecaptcha(keys.recaptchaSecret, String(body.recaptcha.join), ip) : Promise.resolve(undefined),
     keys.recaptchaSecret ? verifyRecaptcha(keys.recaptchaSecret, String(body.recaptcha?.comment || ''), ip) : Promise.resolve(undefined),
     keys.castleSecret
@@ -32,9 +34,13 @@ export async function POST(req: Request) {
           headers: Object.fromEntries(PASS.map((h) => [h, req.headers.get(h)]).filter(([, v]) => v)) as Record<string, string>,
         })
       : Promise.resolve(null),
+    keys.turnstileSecret ? verifyTurnstile(keys.turnstileSecret, String(body.turnstile || ''), ip) : Promise.resolve(null),
   ]);
   const recaptcha = keys.recaptchaSecret ? { join, comment } : null;
-  const verdict = labVerdict({ recaptcha, castle, local });
+  const botd = body.botd && typeof body.botd === 'object'
+    ? { bot: body.botd.bot === true, botKind: typeof body.botd.botKind === 'string' ? body.botd.botKind.slice(0, 40) : undefined, error: typeof body.botd.error === 'string' ? body.botd.error.slice(0, 120) : undefined }
+    : null;
+  const verdict = labVerdict({ recaptcha, castle, local, botd, turnstile });
   return Response.json(
     {
       ...verdict,
@@ -42,6 +48,8 @@ export async function POST(req: Request) {
       detectors: {
         recaptcha: keys.recaptchaSecret && keys.recaptchaSite ? recaptcha : 'not configured',
         castle: keys.castleSecret && keys.castlePk ? castle : 'not configured',
+        botd: botd ?? 'did not run',
+        turnstile: keys.turnstileSecret && keys.turnstileSite ? turnstile : 'not configured',
       },
     },
     { headers: { 'cache-control': 'no-store' } },

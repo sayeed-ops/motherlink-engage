@@ -115,6 +115,31 @@ async function driveLab(page) {
 }
 
 /**
+ * What the profile shows sites about the machine: screen, pixel density,
+ * window, graphics card, cores. The screen and density follow the computer
+ * that opens the profile unless the profile sets them, so this is how the
+ * server's real values are learned. Never throws.
+ */
+export async function readDevice(page) {
+  return page
+    .evaluate(() => {
+      const gl = document.createElement('canvas').getContext('webgl');
+      const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+      return {
+        screen: `${screen.width}x${screen.height}`,
+        avail: `${screen.availWidth}x${screen.availHeight}`,
+        dpr: devicePixelRatio,
+        window: `${outerWidth}x${outerHeight}`,
+        gpu: ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)).slice(0, 160) : null,
+        cores: navigator.hardwareConcurrency,
+        memory: navigator.deviceMemory ?? null,
+        platform: navigator.platform,
+      };
+    })
+    .catch(() => null);
+}
+
+/**
  * Run one phase in a new tab and return the record to store. Never throws.
  * `returnTo` is the Reddit tab, brought back to the front afterwards.
  */
@@ -129,6 +154,7 @@ export async function runBotCheck(browser, phase, { log = () => {}, returnTo = n
     if (!url) throw new Error('BOT_LAB_URL is not set');
     await page.goto(url, { waitUntil: 'networkidle2', timeout: 60000 });
     await sleep(rand(2500, 4500));
+    record.device = await readDevice(page);
 
     if (phase === 'after') {
       const fields = [

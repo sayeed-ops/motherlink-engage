@@ -20,7 +20,7 @@ const POSTS = [
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-function page(keys: { site: string; pk: string; webdecoy: { aid: string; sid: string; endpoint: string } }): string {
+function page(keys: { site: string; pk: string; ts: string; webdecoy: { aid: string; sid: string; endpoint: string } }): string {
   const feed = POSTS.map(
     ([sub, title, body], i) => `
     <article class="post" data-i="${i}">
@@ -35,7 +35,7 @@ function page(keys: { site: string; pk: string; webdecoy: { aid: string; sid: st
     wd.aid && wd.sid && /^https:\/\/[a-z0-9.-]+\.webdecoy\.com\//.test(wd.endpoint)
       ? `<script async src="https://cdn.webdecoy.com/bot-detection/v1/bot-detection.min.js" data-aid="${esc(wd.aid)}" data-sid="${esc(wd.sid)}" data-endpoint="${esc(wd.endpoint)}"></script>`
       : '';
-  const cfg = JSON.stringify({ site: keys.site, pk: keys.pk }).replace(/</g, '\\u003c');
+  const cfg = JSON.stringify({ site: keys.site, pk: keys.pk, ts: keys.ts }).replace(/</g, '\\u003c');
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>r/communitylab</title>
@@ -72,6 +72,7 @@ ${webdecoyTag}
     <textarea id="lab-comment" placeholder="What are your thoughts?"></textarea>
     <div><button id="lab-submit" type="button">Comment</button></div>
   </section>
+  <div id="lab-ts"></div>
   <pre id="lab-result"></pre>
 </div>
 <script>
@@ -113,6 +114,36 @@ ${webdecoyTag}
       .then(function(m){ var C = m.default && m.default.configure ? m.default : m; return C.configure({ pk: CFG.pk }); })
       .catch(function(e){ return { error: String(e && e.message || e) }; });
   }
+  // BotD (FingerprintJS, open source, no keys): browser-side automation check.
+  var botd = import('https://openfpcdn.io/botd/v1')
+    .then(function(m){ return m.load(); })
+    .then(function(b){ return b.detect(); })
+    .catch(function(e){ return { error: String(e && e.message || e) }; });
+  // Cloudflare Turnstile (invisible widget): rendered now, run at Comment time.
+  var ts = null;
+  if (CFG.ts) {
+    ts = new Promise(function(res){
+      window.__tsReady = function(){ res(window.turnstile || null); };
+      var s = document.createElement('script');
+      s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=__tsReady';
+      s.async = true; s.onerror = function(){ res(null); };
+      document.head.appendChild(s);
+    });
+  }
+  function tsToken(){
+    if (!ts) return Promise.resolve('');
+    return ts.then(function(t){
+      if (!t) return 'ERR:script-not-loaded';
+      return new Promise(function(r){
+        var done = false, fin = function(v){ if(!done){ done = true; r(v || ''); } };
+        setTimeout(function(){ fin('ERR:timeout'); }, 35000);
+        try { t.render('#lab-ts', { sitekey: CFG.ts, action: 'comment', callback: fin,
+          'error-callback': function(code){ fin('ERR:' + String(code || 'error')); return true; },
+          'unsupported-callback': function(){ fin('ERR:unsupported'); } }); }
+        catch(e){ fin('ERR:render ' + String(e && e.message || e).slice(0, 80)); }
+      });
+    });
+  }
   function rcToken(action){
     if (!rc) return Promise.resolve('');
     return rc.then(function(g){ return g ? new Promise(function(r){ g.ready(function(){ g.execute(CFG.site,{action:action}).then(r, function(){ r(''); }); }); }) : ''; });
@@ -140,9 +171,11 @@ ${webdecoyTag}
       rcToken('comment'),
       castle ? castle.then(function(c){ return c && c.createRequestToken ? c.createRequestToken() : ''; }).catch(function(){ return ''; }) : '',
       ip,
+      botd,
+      tsToken(),
     ]).then(function(v){
       return fetch('/bot-lab/verify', { method:'POST', headers:{'content-type':'application/json'},
-        body: JSON.stringify({ recaptcha:{ join:v[0], comment:v[1] }, castle:v[2], ip:v[3], local:local }) });
+        body: JSON.stringify({ recaptcha:{ join:v[0], comment:v[1] }, castle:v[2], ip:v[3], local:local, botd:v[4], turnstile:v[5] }) });
     }).then(function(r){ return r.json(); }).then(function(j){
       j.labDone = true; show(j);
     }).catch(function(e){ show({ labDone:true, isBot:null, error:String(e && e.message || e) }); });
@@ -157,7 +190,7 @@ ${webdecoyTag}
 export async function GET() {
   if (!botLabEnabled()) return new Response('Not found', { status: 404 });
   const k = botLabKeys();
-  return new Response(page({ site: k.recaptchaSite, pk: k.castlePk, webdecoy: k.webdecoy }), {
+  return new Response(page({ site: k.recaptchaSite, pk: k.castlePk, ts: k.turnstileSite, webdecoy: k.webdecoy }), {
     headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' },
   });
 }
