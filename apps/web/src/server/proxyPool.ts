@@ -5,6 +5,7 @@ import { ProxyAgent, fetch as undiciFetch } from 'undici';
 import { adminDb } from './admin';
 import { openSecret, sealSecret, type SecretEnvelope } from './crypto';
 import {
+  avoidedNetwork,
   poolKey,
   readIpInfo,
   type AccountProxyIp,
@@ -148,7 +149,11 @@ export async function revealProxy(key: string): Promise<ParsedProxy> {
 }
 
 async function lookUp(e: StoredEntry): Promise<IpInfo> {
-  const password = passwordOf(e);
+  return lookUpWith({ type: e.type, host: e.host, port: e.port, user: e.user, password: passwordOf(e) });
+}
+
+async function lookUpWith(e: Pick<ParsedProxy, 'type' | 'host' | 'port' | 'user' | 'password'>): Promise<IpInfo> {
+  const password = e.password;
   const token = e.user || password ? `Basic ${Buffer.from(`${e.user}:${password}`).toString('base64')}` : undefined;
   // The web server cannot speak SOCKS5, so a SOCKS5 entry is checked over HTTP on
   // the same port. Providers that offer both (Decodo does) give the same exit IP.
@@ -222,6 +227,23 @@ export async function setDisposed(key: string, disposed: boolean, note = ''): Pr
     disposedAtMs: disposed ? Date.now() : 0,
     updatedAt: FieldValue.serverTimestamp(),
   });
+}
+
+/**
+ * Why a NEW profile must not use this proxy because of the network it exits
+ * through (see AVOID_NETWORKS), or '' when it may. Uses the list's result when
+ * it is under a day old, otherwise one lookup through the proxy. A lookup that
+ * fails does not block: the form's own proxy test reports a dead proxy.
+ */
+export async function avoidedNetworkReason(proxy: ParsedProxy): Promise<string> {
+  let ip: IpInfo | null = null;
+  const snap = await pool().doc(poolKey(proxy.host, proxy.port)).get();
+  const known = snap.exists ? (snap.data() as StoredEntry) : null;
+  if (known?.ip && Date.now() - (known.checkedAtMs ?? 0) < DAY_MS) ip = known.ip;
+  else ip = await lookUpWith(proxy).catch(() => null);
+  const net = avoidedNetwork(ip?.org);
+  if (!net) return '';
+  return `This proxy comes out on ${net.name} (${ip?.ip}). New profiles avoid ${net.name}: ${net.why} Pick a proxy on another network.`;
 }
 
 /** Is this host and port on the list as disposed? */

@@ -1,12 +1,15 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-20 · everything below is **in production** (main = this note's commit). The 20 Dec agent changes need UPDATE.bat on the server._
+_Last updated 2026-12-20 · everything below is **in production** except the RCN check (pushed to this branch only) (main = this note's commit). The 20 Dec agent changes need UPDATE.bat on the server._
 
 ## A bot self-check you can switch on per account (new — 20 Dec, agent + Engage)
 - On an account's Autopilot tab there is a new **Bot self-check** switch, off by default. When it is on, each warm-up or comment also runs a public bot test in a separate tab of the same browser, before and after the Reddit work, and Activity → Details shows whether it looked human or which signals fired.
 - The Reddit tab is never touched by the test, and a test that breaks never fails the job.
 - Engage also has a small Reddit-like **test page** that outside bot detectors (Google reCAPTCHA and others) can score while the agent scrolls, joins and comments on it. It only runs on a development machine, not on the live site. It now also includes Cloudflare's "verify you are human" check and the open-source BotD check.
 - Each self-check also notes what the browser tells websites about the computer — screen size, sharpness, window size and graphics card — so profiles can be set to match a real laptop.
+
+## New profiles skip RCN internet addresses (new — 20 Dec, Engage)
+- When a new AdsPower profile is created, Engage first checks which internet provider its proxy comes out on. If it is RCN, the profile is not created and the form says why: Cloudflare's "Verify you are human" check asks every RCN address we tried for a tick, while Comcast and Virgin Media addresses pass without one. Existing accounts on RCN are left as they are.
 
 ## No forced clicks (new — 20 Dec, agent)
 - If the agent's mouse cannot land on a button (the comment Submit button, for example), it now stops and records the failure instead of forcing the click. A forced click can give the account away as automated. Nothing is posted when this happens.

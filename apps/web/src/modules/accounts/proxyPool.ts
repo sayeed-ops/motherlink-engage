@@ -146,3 +146,24 @@ export function readIpInfo(json: unknown): IpInfo | null {
   const s = (v: unknown) => (typeof v === 'string' ? v : '');
   return { ip: j.ip, country: s(j.country), region: s(j.region), city: s(j.city), org: s(j.org), timezone: s(j.timezone) };
 }
+
+/**
+ * Networks a NEW profile must not go out through. Matched on ipinfo's `org`
+ * ("AS6079 RCN"). Existing accounts on them are left alone: moving an
+ * established account to another internet provider is a signal of its own.
+ */
+export const AVOID_NETWORKS: { asn: string; name: string; why: string }[] = [
+  {
+    asn: 'AS6079',
+    name: 'RCN',
+    why: 'Cloudflare asks every RCN address we tried to tick "Verify you are human", while Comcast and Virgin Media addresses pass silently (tested 2026-12-20).',
+  },
+];
+
+/** The avoided network this exit IP belongs to, or null. */
+export function avoidedNetwork(org: string | null | undefined): (typeof AVOID_NETWORKS)[number] | null {
+  const o = String(org ?? '').trim();
+  if (!o) return null;
+  const asn = (o.match(/^AS\d+/i)?.[0] ?? '').toUpperCase();
+  return AVOID_NETWORKS.find((n) => n.asn === asn || new RegExp(`\\b${n.name}\\b`, 'i').test(o)) ?? null;
+}

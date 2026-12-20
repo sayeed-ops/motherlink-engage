@@ -4,6 +4,7 @@ import { withAuth, jsonBody, badRequest } from '@/server/route';
 import { getAccount } from '@/server/accounts';
 import { canStoreComment, openAccountComment, queueCreateProfile, readProfileRequest, saveAccountComment } from '@/server/profileTasks';
 import { parseProxy } from '@/modules/accounts/proxy';
+import { avoidedNetworkReason } from '@/server/proxyPool';
 
 // POST /api/accounts/[accountId]/profile — create an AdsPower profile for an
 // account that has none: a retry after a failed creation, or an older account.
@@ -28,6 +29,8 @@ export const POST = withAuth<Ctx>(async (req: Request, caller: Caller, ctx: Ctx)
 
   const profile = readProfileRequest({ ...(body.profile as object), comment }, String(account.label ?? ''), parseProxy);
   if (typeof profile === 'string') return badRequest(profile);
+  const avoid = await avoidedNetworkReason(profile.proxy);
+  if (avoid) return badRequest(avoid);
   if (sent) await saveAccountComment(accountId, comment);
   const taskId = await queueCreateProfile(accountId, profile.spec, profile.proxy, caller.uid);
   return NextResponse.json({ accountId, taskId }, { status: 202 });
