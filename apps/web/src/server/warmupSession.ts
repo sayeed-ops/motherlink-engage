@@ -58,6 +58,10 @@ export interface SessionRequest {
   minEstimatedSec?: number;
   createdBy: string;
   createdByName: string;
+  /** Tests only: write the job as status 'testing' — never claimed by an agent
+   *  and no agent woken — for a script to run through the real agent code
+   *  (AGENT_NO_MAIN, apps/poster-agent/index.mjs). */
+  hold?: boolean;
 }
 
 export type SessionResult =
@@ -182,7 +186,7 @@ export async function queueWarmupSession(
     warmupJoinTargets: session.joinsPlanned,
     ...(req.notBeforeMs && req.notBeforeMs > Date.now() ? { notBeforeMs: Math.round(req.notBeforeMs) } : {}),
     ...(req.autopilot ? { autopilot: true } : {}),
-    status: 'queued',
+    status: req.hold ? 'testing' : 'queued',
     attempts: 0,
     createdBy: req.createdBy,
     createdByName: req.createdByName,

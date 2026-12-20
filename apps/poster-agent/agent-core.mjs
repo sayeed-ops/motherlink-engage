@@ -396,6 +396,14 @@ export function createStore({ db, FieldValue, Timestamp }) {
         .catch(() => {});
     },
 
+    /** One phase of the bot self-check (botcheck.mjs), onto the job as
+     *  botCheck.before / botCheck.after. Small (verdict + boolean flags), so it
+     *  lives on the job, not in evidence. Never allowed to fail the job. */
+    async saveBotCheck(ref, record) {
+      if (!record || !record.phase) return;
+      await ref.update({ [`botCheck.${record.phase}`]: record, updatedAt: FieldValue.serverTimestamp() }).catch(() => {});
+    },
+
     /** In a transaction: a job an operator cancelled stays cancelled — a run that
      *  then breaks must not turn the record into "failed". */
     async failJob(ref, error, approachTrace) {

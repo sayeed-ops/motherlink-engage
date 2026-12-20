@@ -419,7 +419,9 @@ export interface EnqueueResult {
 export async function enqueueApprovedComment(
   accountId: string,
   draftId: string,
-  actor: { uid: string; name: string; autopilot?: boolean },
+  // `hold`: tests only — the job is written as 'testing' (no agent claims it,
+  // none is woken) for a script to run through the real agent code.
+  actor: { uid: string; name: string; autopilot?: boolean; hold?: boolean },
 ): Promise<EnqueueResult> {
   const refuse = (reason: string): EnqueueResult => ({ queued: false, jobId: null, reason });
 
@@ -539,7 +541,7 @@ export async function enqueueApprovedComment(
     browsePlan: lead.plan,
     browseMeta: browseLeadMeta(lead),
     ...(actor.autopilot ? { autopilot: true } : {}),
-    status: 'queued',
+    status: actor.hold ? 'testing' : 'queued',
     attempts: 0,
     createdBy: actor.uid,
     createdByName: actor.name,
@@ -554,7 +556,7 @@ export async function enqueueApprovedComment(
     updatedAt: FieldValue.serverTimestamp(),
   });
 
-  await wakeAgent('karma comment queued');
+  if (!actor.hold) await wakeAgent('karma comment queued');
   return { queued: true, jobId: jobRef.id, reason: '' };
 }
 

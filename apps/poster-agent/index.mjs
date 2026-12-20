@@ -25,6 +25,7 @@ import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import puppeteer from 'puppeteer-core';
 import { createStore, gate, commentGate } from './agent-core.mjs';
 import { captureFailureEvidence } from './failure-evidence.mjs';
+import { botLabUrl, runBotCheck } from './botcheck.mjs';
 import { adsPowerInventory, adsPowerProxyMap, envDryRunDefault, idleSleepMinutes, ipKeysFromAdsPower, keptAwakeUntilMs, proxyUsersOf, readIpInfo, parseAdsPowerBody, jobKind, jobPlatform, lockKeysFor, PLATFORMS, resolveDryRun, sleepDecision } from './scheduler.mjs';
 import { runPlan } from './reddit/executor.mjs';
 import { WARMUP_TYPES, COMMENT_TYPES, LEAD_TYPES, FIRST_VISIT_TYPES } from './reddit/actions.mjs';
@@ -205,7 +206,8 @@ async function typeHuman(page, selector, text) {
   const field = await page.waitForSelector(selector, { visible: true, timeout: 20000 });
   // A travelling pointer, not Puppeteer's jump-click (see humanMoveTo).
   const c = await humanClickHandle(page, field, { padX: [12, 40], padY: [8, 16] }).catch(() => ({ ok: false }));
-  if (!c.ok) await page.click(selector);
+  // No forced jump-click if the mouse could not land (see humanClickHandle).
+  if (!c.ok) throw new Error(`ABORT: the mouse could not land on ${selector} — nothing was typed (no forced click).`);
   await sleep(rand(300, 900));
   for (const ch of text) {
     await page.focus(selector).catch(() => {});
@@ -312,12 +314,14 @@ async function postComment({ wsEndpoint, threadUrl, redditPostId, expectedUserna
     log('submitting…');
     await sleep(rand(300, 800));
     const sc = await humanClickHandle(page, submitBtn, { padX: [8, 24], padY: [6, 12] }).catch(() => ({ ok: false }));
-    if (!sc.ok) await submitBtn.click().catch(() => {});
+    // No forced click (jump or scripted el.click(), an untrusted event): if the
+    // mouse could not land, nothing was submitted and the job fails cleanly.
+    if (!sc.ok) throw new Error('ABORT: the mouse could not land on the submit button — nothing was submitted (no forced click).');
     await sleep(rand(2500, 4000));
-    let stillFull = await page.$eval(sel, (el) => el.value.trim().length > 0).catch(() => true);
+    const stillFull = await page.$eval(sel, (el) => el.value.trim().length > 0).catch(() => true);
     if (stillFull) {
-      log('first click did not submit — trying a direct click…');
-      await submitBtn.evaluate((el) => el.click());
+      // Reddit may still be sending it; wait once more, then the check below decides.
+      log('the box is still full after the click — waiting once more (no second click).');
       await sleep(rand(2500, 4000));
     }
 
@@ -509,9 +513,11 @@ async function captureFollowedSubreddits({ wsEndpoint, jc }) {
       const toggle = await deepQueryHandle(page, ['summary[aria-controls="communities_section"]'], { visibleOnly: false }).catch(() => null);
       if (toggle) {
         const tc = await humanClickHandle(page, toggle).catch(() => ({ ok: false }));
-        if (!tc.ok) await toggle.click().catch(() => {});
-        await sleep(rand(700, 1600));
-        read = await page.evaluate(parseSubscribedCommunities).catch(() => ({ found: false, subs: [] }));
+        // No forced jump-click: if the mouse could not land, leave it unread.
+        if (tc.ok) {
+          await sleep(rand(700, 1600));
+          read = await page.evaluate(parseSubscribedCommunities).catch(() => ({ found: false, subs: [] }));
+        }
       }
     }
 
@@ -715,6 +721,8 @@ async function postViaNewReddit({ wsEndpoint, job, allow = null, jc }) {
       },
       log,
     };
+    // Bot self-check, when switched on for the account (botcheck.mjs).
+    if (jc.botCheck) await store.saveBotCheck(jc.ref, await runBotCheck(browser, 'before', { log, returnTo: page }));
     // ── THE FIRST VISIT ──────────────────────────────────────────────────
     // On a job that comes back: look in on the community — sometimes open and
     // read the post — and leave. The lead below is the time away, and the
@@ -797,6 +805,8 @@ async function postViaNewReddit({ wsEndpoint, job, allow = null, jc }) {
     // reads it to know whether Recent is a way in it could really take.
     await store.writeRecentSnapshot(job.accountId, await readRecentCommunities(page));
     if (!terminalResult?.ok && !jc.dryRun) jc.failureEvidence = await captureFailureEvidence(page);
+    if (jc.botCheck) await store.saveBotCheck(jc.ref, await runBotCheck(browser, 'after', { log, returnTo: page }));
+    if (jc.botCheck && botLabUrl()) await store.saveBotCheck(jc.ref, await runBotCheck(browser, 'lab', { log, returnTo: page }));
     return { ...(terminalResult || { ok: false, dryRun: jc.dryRun, permalink: '' }), trace };
   } catch (e) {
     // Before the profile closes: what was on screen when it broke. A human check
@@ -869,6 +879,8 @@ async function runWarmupSession({ wsEndpoint, job, jc }) {
     const dropped = raw.length - plan.length;
     if (dropped) log(`warm-up: dropped ${dropped} step(s) not in the warm-up vocabulary.`);
     if (!plan.length) return { trace: [], summary: { planned: 0, ran: 0, skipped: 0, failed: 0, upvoted: 0 } };
+    // Bot self-check, when switched on for the account (botcheck.mjs).
+    if (jc.botCheck) await store.saveBotCheck(jc.ref, await runBotCheck(browser, 'before', { log, returnTo: page }));
 
     const ctx = {
       subreddit: job.subreddit || '',
@@ -902,6 +914,8 @@ async function runWarmupSession({ wsEndpoint, job, jc }) {
     // A warm-up visits communities all session, so it is what changes Recent
     // most. Same reading the posting path takes — see writeRecentSnapshot.
     await store.writeRecentSnapshot(job.accountId, await readRecentCommunities(page));
+    if (jc.botCheck) await store.saveBotCheck(jc.ref, await runBotCheck(browser, 'after', { log, returnTo: page }));
+    if (jc.botCheck && botLabUrl()) await store.saveBotCheck(jc.ref, await runBotCheck(browser, 'lab', { log, returnTo: page }));
 
     const summary = {
       planned: plan.length,
@@ -1212,6 +1226,8 @@ async function processJob(jc) {
   const accountSnap = await store.accountRef(job.accountId).get();
   if (!accountSnap.exists) return store.failJob(ref, 'Account no longer exists.');
   const account = accountSnap.data();
+  // Bot self-check (botcheck.mjs): per account, off unless switched on.
+  jc.botCheck = jc.platform === 'reddit' && account.botCheck?.enabled === true;
   // THREE KINDS. `comment` is a karma comment: it browses like a warm-up and
   // then posts exactly one thing, so it belongs to neither of the other two —
   // the posting rails would spend a reply slot on it, and the warm-up path
@@ -1873,4 +1889,8 @@ async function main() {
   process.exit(0);
 }
 
-main();
+
+// A test script may load this file to run ONE job through the real code
+// (processJob) without starting the agent: it sets AGENT_NO_MAIN=1 first.
+export { processJob, makeJobContext, keysFor, readControlAndSurface, store };
+if (String(process.env.AGENT_NO_MAIN || '').trim() !== '1') main();

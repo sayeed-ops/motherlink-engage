@@ -127,6 +127,61 @@ function FailureEvidence({ evidence }: { evidence: Evidence }) {
   );
 }
 
+type BotCheckRecord = { phase: string; ok: boolean; isBot?: boolean; flags?: string[]; details?: Record<string, boolean>; scores?: Record<string, number>; error?: string; tookMs?: number };
+
+/** The bot self-check run with this job (account switch, Autopilot tab). */
+type BotChecks = { before: BotCheckRecord | null; after: BotCheckRecord | null; lab?: BotCheckRecord | null };
+function BotCheckView({ check }: { check: BotChecks }) {
+  const line = (label: string, r: BotCheckRecord | null) => {
+    if (!r) return null;
+    const verdict = !r.ok ? (
+      <span className="text-warning">could not run{r.error ? ` — ${r.error}` : ''}</span>
+    ) : r.isBot ? (
+      <span className="text-error">flagged as a bot{r.flags && r.flags.length ? ` — ${r.flags.join(', ')}` : ''}</span>
+    ) : (
+      <span className="text-success">passed (looks human)</span>
+    );
+    return (
+      <div className="stack" style={{ gap: 2 }}>
+        <p className="small" style={{ margin: 0 }}>
+          <strong>{label}:</strong> {verdict}
+          {r.tookMs ? <span className="text-faint"> · {Math.round(r.tookMs / 1000)}s</span> : null}
+        </p>
+        {r.scores && Object.keys(r.scores).some((k) => k.startsWith('recaptcha_') || k.startsWith('castle_')) && (
+          <p className="small text-dim" style={{ margin: 0 }}>
+            {Object.entries(r.scores)
+              .filter(([k]) => k.startsWith('recaptcha_') || k.startsWith('castle_'))
+              .map(([k, v]) => `${k.replace('recaptcha_', 'reCAPTCHA ').replace('castle_', 'Castle ')}: ${v}`)
+              .join(' · ')}
+          </p>
+        )}
+        {r.details && Object.keys(r.details).length > 0 && (
+          <details className="small">
+            <summary className="text-dim" style={{ cursor: 'pointer' }}>
+              All {Object.keys(r.details).length} signals
+            </summary>
+            <pre className="text-faint" style={{ whiteSpace: 'pre-wrap', margin: '6px 0 0' }}>
+              {Object.entries(r.details)
+                .map(([k, v]) => `${v ? '✗' : '·'} ${k}: ${v}`)
+                .join('\n')}
+            </pre>
+          </details>
+        )}
+      </div>
+    );
+  };
+  return (
+    <div className="stack" style={{ gap: 6, padding: '8px 10px', border: '1px solid var(--border, #ddd)', borderRadius: 6 }}>
+      <p className="small text-dim" style={{ margin: 0 }}>
+        Bot self-check (deviceandbrowserinfo.com, in a separate tab of the same profile)
+      </p>
+      {line('Before — browser fingerprint and timing', check.before)}
+      {line('After — mouse and typing on a test form', check.after)}
+      {line('Lab — scroll, Join and comment on a Reddit-like page (reCAPTCHA v3 / Castle; 1.0 = human)', check.lab ?? null)}
+    </div>
+  );
+}
+
 function Detail({ row, onRemoved }: { row: ActivityRow; onRemoved: (reason: HoldReason) => void }) {
   const [marking, setMarking] = useState(false);
   const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
@@ -199,6 +254,9 @@ function Detail({ row, onRemoved }: { row: ActivityRow; onRemoved: (reason: Hold
       )}
       {error && <p className="text-error small">{error}</p>}
       {!detail && !error && <p className="text-dim small">Loading the steps…</p>}
+      {(detail?.kind === 'warmup' || detail?.kind === 'approach') && !!detail.botCheck && (
+        <BotCheckView check={detail.botCheck as BotChecks} />
+      )}
       {detail?.kind === 'warmup' && (
         <WarmupLoopView plan={detail.plan as WarmupLoopPlan} trace={detail.trace as WarmupTrace} day={(detail.day as number) ?? undefined} compact />
       )}

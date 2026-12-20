@@ -43,6 +43,8 @@ interface View {
   comments: boolean;
   /** Settings → Autopilot's switch for every account. */
   commentsGlobal: boolean;
+  /** Bot self-check for this account (off by default). Absent from an older server. */
+  botCheck?: boolean;
   timezone: string;
   ownTimezone: string;
   day: number;
@@ -187,6 +189,14 @@ export default function AutopilotPanel({ accountId, canManage, label = 'This acc
               >
                 <input type="checkbox" checked={view.comments} disabled={busy} onChange={(e) => send({ comments: e.target.checked })} />
                 Comments {view.comments ? 'on' : 'off'}
+              </label>
+              <label
+                className="row small"
+                style={{ gap: 8, cursor: 'pointer' }}
+                title="Each warm-up session and comment from this account also runs a bot test (deviceandbrowserinfo.com) in a separate tab, with the same mouse and typing as on Reddit. The verdict shows in Activity → Details. Adds a minute or two per job."
+              >
+                <input type="checkbox" checked={view.botCheck === true} disabled={busy} onChange={(e) => send({ botCheck: e.target.checked })} />
+                Bot self-check {view.botCheck ? 'on' : 'off'}
               </label>
             </div>
           )}

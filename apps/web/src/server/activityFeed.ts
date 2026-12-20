@@ -420,6 +420,47 @@ async function failureEvidence(jobRef: FirebaseFirestore.DocumentReference): Pro
   };
 }
 
+/** The bot self-check the agent ran on this job, if the account had it on
+ *  (apps/poster-agent/botcheck.mjs): one record per phase, as stored. */
+type BotCheckRecord = {
+  phase: string;
+  ok: boolean;
+  isBot?: boolean;
+  flags?: string[];
+  details?: Record<string, boolean>;
+  scores?: Record<string, number>;
+  error?: string;
+  atMs?: number;
+  tookMs?: number;
+};
+function botCheckOf(j: Record<string, unknown>): { before: BotCheckRecord | null; after: BotCheckRecord | null; lab: BotCheckRecord | null } | null {
+  const bc = j.botCheck as Record<string, unknown> | undefined;
+  if (!bc || typeof bc !== 'object') return null;
+  const one = (v: unknown): BotCheckRecord | null => {
+    if (!v || typeof v !== 'object') return null;
+    const r = v as Record<string, unknown>;
+    const details: Record<string, boolean> = {};
+    if (r.details && typeof r.details === 'object') for (const [k, x] of Object.entries(r.details as Record<string, unknown>)) if (typeof x === 'boolean') details[k] = x;
+    const scores: Record<string, number> = {};
+    if (r.scores && typeof r.scores === 'object') for (const [k, x] of Object.entries(r.scores as Record<string, unknown>)) if (typeof x === 'number') scores[k] = x;
+    return {
+      phase: String(r.phase ?? ''),
+      ok: r.ok === true,
+      scores: Object.keys(scores).length ? scores : undefined,
+      isBot: r.isBot === true,
+      flags: Array.isArray(r.flags) ? r.flags.map(String) : [],
+      details,
+      error: typeof r.error === 'string' ? r.error : undefined,
+      atMs: typeof r.atMs === 'number' ? r.atMs : undefined,
+      tookMs: typeof r.tookMs === 'number' ? r.tookMs : undefined,
+    };
+  };
+  const before = one(bc.before);
+  const after = one(bc.after);
+  const lab = one(bc.lab);
+  return before || after || lab ? { before, after, lab } : null;
+}
+
 export async function activityDetail(caller: Caller, key: string): Promise<Record<string, unknown> | null> {
   if (key.startsWith('job:')) {
     const snap = await adminDb().collection('jobs').doc(key.slice(4)).get();
@@ -432,11 +473,13 @@ export async function activityDetail(caller: Caller, key: string): Promise<Recor
         plan: (Array.isArray(j.warmupPlan) ? j.warmupPlan : []) as WarmupLoopPlan,
         trace: normalizeWarmupTrace(j.approachTrace),
         day: Number(j.warmupDay) || null,
+        botCheck: botCheckOf(j),
       };
     }
     return {
       kind: 'approach',
       evidence: j.status === 'failed' ? await failureEvidence(snap.ref) : null,
+      botCheck: botCheckOf(j),
       approachPlan: normalizeApproachPlan(j.approachPlan),
       approachTrace: normalizeApproachTrace(j.approachTrace),
       browse: { plan: normalizeBrowsePlan(j.browsePlan), trace: normalizeWarmupTrace(j.browseTrace), skipped: normalizeLeadSkip(j.browseMeta) },

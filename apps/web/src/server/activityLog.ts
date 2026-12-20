@@ -46,6 +46,8 @@ export type LogAction =
   | 'warmup.autopilot_comment_now'
   | 'warmup.autopilot_comments_on'
   | 'warmup.autopilot_comments_off'
+  | 'account.bot_check_on'
+  | 'account.bot_check_off'
   // Comment holds (server/commentHolds.ts): a removal by mods, the karma typed
   // in, an "other" hold decided, a rule for every account taken away.
   | 'comment.removed_by_mods'

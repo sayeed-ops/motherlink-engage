@@ -2,13 +2,14 @@ import { NextResponse } from 'next/server';
 import { requireGlobalPermission, type Caller } from '@/server/auth';
 import { withAuth, jsonBody, badRequest } from '@/server/route';
 import { adminDb } from '@/server/admin';
+import { FieldValue } from 'firebase-admin/firestore';
 import { accountExists, getAccount } from '@/server/accounts';
 import { addCommentSlotNow, cancelPlannedSessions, getAutopilotSettings, pauseReason, planAccount, setAccountAutopilot, timezoneOf } from '@/server/autopilot';
 import { writeActivityLog } from '@/server/activityLog';
 import { isTimezone, stageFor } from '@/modules/reddit/autopilot';
 import { warmupDayFor } from '@/modules/reddit/warmupWalk';
 
-// POST /api/accounts/[accountId]/autopilot  { enabled?, comments?, timezone?, replan?, runComment? }
+// POST /api/accounts/[accountId]/autopilot  { enabled?, comments?, botCheck?, timezone?, replan?, runComment? }
 //
 // Switch the account's warm-up autopilot on or off, set its time zone, or plan
 // the rest of today again. Switching on plans what is left of today straight
@@ -37,6 +38,7 @@ export const GET = withAuth<Ctx>(async (_req: Request, caller: Caller, ctx: Ctx)
     enabled: ap.enabled === true,
     comments: ap.commentsOff !== true,
     commentsGlobal: settings.commentsEnabled,
+    botCheck: (account.botCheck as { enabled?: boolean } | undefined)?.enabled === true,
     timezone: timezoneOf(account, settings),
     ownTimezone: typeof ap.timezone === 'string' ? ap.timezone : '',
     day,
@@ -54,7 +56,28 @@ export const POST = withAuth<Ctx>(async (req: Request, caller: Caller, ctx: Ctx)
   requireGlobalPermission(caller, 'accounts.manage');
   const { accountId } = await ctx.params;
   if (!(await accountExists(accountId))) return badRequest('No such account.');
-  const body = await jsonBody<{ enabled?: unknown; comments?: unknown; timezone?: unknown; replan?: unknown; runComment?: unknown }>(req);
+  const body = await jsonBody<{ enabled?: unknown; comments?: unknown; botCheck?: unknown; timezone?: unknown; replan?: unknown; runComment?: unknown }>(req);
+
+  // Bot self-check on or off for this account (apps/poster-agent/botcheck.mjs).
+  // Off by default. On: each warm-up session and karma comment also runs the
+  // deviceandbrowserinfo.com tests in a separate tab and stores the verdict on
+  // the job, shown in Activity → Details. Adds a minute or two per job.
+  if (typeof body.botCheck === 'boolean') {
+    await adminDb()
+      .collection('accounts')
+      .doc(accountId)
+      .update({ 'botCheck.enabled': body.botCheck, 'botCheck.updatedBy': caller.uid, 'botCheck.updatedAt': FieldValue.serverTimestamp() });
+    await writeActivityLog({ caller, action: body.botCheck ? 'account.bot_check_on' : 'account.bot_check_off', targetType: 'account', targetId: accountId, targetName: accountId, metadata: {} });
+    return NextResponse.json({
+      ok: true,
+      result: {
+        outcome: 'saved',
+        detail: body.botCheck
+          ? 'Bot self-check on: from the next session or comment, the agent also runs a bot test in a separate tab. The result is in Activity → Details.'
+          : 'Bot self-check off.',
+      },
+    });
+  }
 
   // "Run a comment now": a slot due now; the next 5-minute check runs it.
   if (body.runComment === true) {
