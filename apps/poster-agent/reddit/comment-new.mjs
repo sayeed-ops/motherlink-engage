@@ -15,6 +15,8 @@
 // Respects ctx.dryRun (type but never submit). Returns { ok, permalink, dryRun }.
 
 import {
+  ageGateOpen,
+  AGE_GATE_SKIP,
   rand,
   gotoWithRetry,
   sleep,
@@ -234,10 +236,15 @@ async function openComposerAndType(page, body, log) {
   // 1. The rich editor may already be open (rare); otherwise click the VISIBLE
   //    collapsed textarea to expand it. Both queries are visibility-filtered, so
   //    the 0x0 decoy textarea can no longer be picked up.
+  // Reddit's 18+ age question over the thread: never answered (helpers.mjs).
+  if (await ageGateOpen(page)) throw new Error(AGE_GATE_SKIP);
   let editor = await deepQueryHandle(page, EXPANDED);
   if (!editor) {
     const collapsed = await waitForDeepVisible(page, COLLAPSED, 15000);
-    if (!collapsed) throw new Error('ABORT: could not find a visible comment box on the thread.');
+    if (!collapsed) {
+      if (await ageGateOpen(page)) throw new Error(AGE_GATE_SKIP);
+      throw new Error('ABORT: could not find a visible comment box on the thread.');
+    }
     if (!(await isCommentComposer(collapsed))) {
       throw new Error('ABORT: the box found is NOT the comment composer (looks like the create-post box) — refusing to type.');
     }
@@ -399,9 +406,10 @@ async function submitAndConfirm(page, expectedUsername, log) {
     // Real mouse click at measured coordinates — same reason as the composer:
     // Puppeteer's own click() relies on the CDP box model, which is unreliable here.
     const c = await humanClickHandle(page, btn, { padX: [10, 30], padY: [8, 18] });
-    if (!c.ok) {
-      await btn.click().catch(() => {});
-    }
+    // No forced click if the mouse could not land: Puppeteer's click() jumps to
+    // the exact centre with no travel, and a scripted el.click() is an untrusted
+    // event — both are bot signals. Nothing was clicked, so nothing was posted.
+    if (!c.ok) throw new Error('ABORT: the mouse could not land on the "Comment" button — nothing was submitted (no forced click).');
     // Give the network + UI time to settle.
     await sleep(rand(2500, 4500));
 

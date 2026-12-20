@@ -1063,6 +1063,18 @@ export async function humanClickHandle(page, handle, { padX = [24, 60], padY = [
 // No such button: press Escape. Every dialog met is logged with its structure
 // and its buttons, so the next one that this does not handle can be read from
 // the log instead of guessed at.
+// Reddit's 18+ date-of-birth question ("mature access", seen on r/Stake
+// 2026-12-19): a dialog with no button the agent may press, over every post in
+// an 18+ community for an account that has not confirmed its age. By the
+// operator's decision (2026-12-19) it is NEVER answered: a comment it blocks is
+// skipped with that reason; browsing carries on past it.
+export const AGE_GATE_SELECTORS = ['#mature-access-dob-self-attest-dialog', '[id^="mature-access"]'];
+export async function ageGateOpen(page) {
+  return !!(await deepQueryHandle(page, AGE_GATE_SELECTORS, { visibleOnly: false }).catch(() => null));
+}
+export const AGE_GATE_SKIP =
+  "SKIPPED: Reddit asked this account to confirm its age (18+ date-of-birth check). It is never answered, so no comment here — nothing was typed.";
+
 export const DISMISS_LABELS = ['got it', 'ok', 'okay', 'close', 'dismiss', 'done', 'maybe later', 'not now', 'no thanks', 'skip'];
 
 /** In-page: the blocking dialog, or null. Returned as plain data plus (via the
