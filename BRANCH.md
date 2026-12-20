@@ -1,6 +1,17 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-19 · everything below is **in production** (main = this note's commit). The 19 Dec agent changes need UPDATE.bat on the server._
+_Last updated 2026-12-20 · everything below is **in production** (main = this note's commit). The 20 Dec agent changes need UPDATE.bat on the server._
+
+## A bot self-check you can switch on per account (new — 20 Dec, agent + Engage)
+- On an account's Autopilot tab there is a new **Bot self-check** switch, off by default. When it is on, each warm-up or comment also runs a public bot test in a separate tab of the same browser, before and after the Reddit work, and Activity → Details shows whether it looked human or which signals fired.
+- The Reddit tab is never touched by the test, and a test that breaks never fails the job.
+- Engage also has a small Reddit-like **test page** that outside bot detectors (Google reCAPTCHA and others) can score while the agent scrolls, joins and comments on it. It only runs on a development machine, not on the live site.
+
+## No forced clicks (new — 20 Dec, agent)
+- If the agent's mouse cannot land on a button (the comment Submit button, for example), it now stops and records the failure instead of forcing the click. A forced click can give the account away as automated. Nothing is posted when this happens.
+
+## Posts behind Reddit's 18+ question are skipped (new — 20 Dec, agent)
+- When Reddit asks the account to confirm its age before showing a thread, the agent no longer gets stuck: it skips that comment and says why. It never answers the age question.
 
 ## The agent passes a strict bot test (new — 19 Dec, agent)
 - We tested the agent on deviceandbrowserinfo.com, a public test that checks whether a browser is being driven by a program. Before, it said "You are a bot" for three reasons. All three are fixed; Wasim 8 now passes both of its tests, the same as a browser opened by hand.
