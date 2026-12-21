@@ -1,6 +1,6 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-20 · everything below is **in production** except the RCN check (pushed to this branch only) (main = this note's commit). The 20 Dec agent changes need UPDATE.bat on the server._
+_Last updated 2026-12-21 · everything below is now **in production** (main = this note's commit after today's ship), including the RCN check and the logins vault. The 20 Dec agent changes still need UPDATE.bat on the server._
 
 ## A bot self-check you can switch on per account (new — 20 Dec, agent + Engage)
 - On an account's Autopilot tab there is a new **Bot self-check** switch, off by default. When it is on, each warm-up or comment also runs a public bot test in a separate tab of the same browser, before and after the Reddit work, and Activity → Details shows whether it looked human or which signals fired.
@@ -9,10 +9,12 @@ _Last updated 2026-12-20 · everything below is **in production** except the RCN
 - Each self-check also notes what the browser tells websites about the computer — screen size, sharpness, window size and graphics card — so profiles can be set to match a real laptop.
 
 ## An encrypted vault for each account's logins (new — 21 Dec, Engage)
-- On an account's Settings tab (owner only) there is a new **Credentials** card: the account's Gmail address and password, Reddit password, recovery email, and free-text 2FA notes. Everything is stored encrypted; the owner clicks to reveal, and every reveal is logged.
-- A dropdown records **which Gmail account holds this account's 2FA authenticator app**, so it is easy to find later.
+- There is a central **Credentials** page (Accounts → Credentials, owner only) that lists every account in one place, and a **Credentials** card on each account's Settings tab. Both open the same editor in a popup — clicking an account no longer jumps into its profile page.
+- The logins are laid out as two matching sides, **Gmail** and **Reddit**, each with the same five things: who the login is with (its "provider"), the email address or username, the password, the email that holds its 2FA authenticator, and the 2FA key itself. Everything is stored encrypted; the owner clicks to reveal, and every reveal is logged.
+- **"Same as Gmail / Same as Reddit"**: when the two sides share details — the same provider, password or 2FA inbox — tick those fields and copy them across in one click instead of retyping.
+- **Shared pick-lists**: once you type a provider name or a 2FA email on any account, it is offered as a choice on every other account, so the same few values stay spelled the same way everywhere.
+- The Reddit **username** is the one thing kept in plain text (the posting agent reads it to be sure it is signed into the right account). The Reddit password and 2FA are stored for your reference only — nothing uses them to log in, so they leave no trace of automation.
 - A one-click **import** reads the logins already written in each account's notes and fills any empty field, without overwriting anything. The plain text stays on the server; the preview shows only which fields would be filled, never a value.
-- A central **Credentials** page (Accounts → Credentials, owner only) lists every account's logins in one table. It opens showing only which fields are filled; "Reveal all" shows the values, with a copy button on each, and the whole reveal is logged once.
 
 ## New profiles skip RCN internet addresses (new — 20 Dec, Engage)
 - When a new AdsPower profile is created, Engage first checks which internet provider its proxy comes out on. If it is RCN, the profile is not created and the form says why: Cloudflare's "Verify you are human" check asks every RCN address we tried for a tick, while Comcast and Virgin Media addresses pass without one. Existing accounts on RCN are left as they are.

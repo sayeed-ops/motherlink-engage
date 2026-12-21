@@ -10,8 +10,9 @@ import { writeActivityLog } from '@/server/activityLog';
 // (Gmail + passwords, recovery, 2FA notes). OWNER ONLY, decrypted on request,
 // never cached, and every reveal is audited.
 //
-// PUT { fields, authenticatorAccountId } — the owner saves the vault. Each field
-// is stored encrypted; an empty field is cleared. → { ok: true }
+// PUT { fields } — the owner saves the vault. Each field is stored encrypted
+// (except the Reddit username, written plaintext to the account); an empty
+// field is cleared. → { ok: true }
 
 type Ctx = { params: Promise<{ accountId: string }> };
 
@@ -40,7 +41,7 @@ export const PUT = withAuth<Ctx>(async (req: Request, caller: Caller, ctx: Ctx) 
   const account = await adminDb().collection('accounts').doc(accountId).get();
   if (!account.exists) return NextResponse.json({ error: 'No such account.' }, { status: 404 });
 
-  const body = await jsonBody<{ fields?: unknown; authenticatorAccountId?: unknown }>(req);
+  const body = await jsonBody<{ fields?: unknown }>(req);
   const rawFields = (body.fields && typeof body.fields === 'object' ? body.fields : {}) as Record<string, unknown>;
   const fields: CredentialValues = {};
   for (const f of CRED_FIELDS) {
@@ -48,17 +49,8 @@ export const PUT = withAuth<Ctx>(async (req: Request, caller: Caller, ctx: Ctx) 
     if (typeof v === 'string') fields[f] = v;
     else if (v !== undefined) return badRequest(`\`${f}\` must be text.`);
   }
-  const authRaw = body.authenticatorAccountId;
-  if (authRaw !== undefined && typeof authRaw !== 'string') return badRequest('`authenticatorAccountId` must be text.');
-  const authenticatorAccountId = String(authRaw ?? '').trim();
-  // When it names a managed account, that account must exist (an id typo would
-  // otherwise point the 2FA note at nothing).
-  if (authenticatorAccountId) {
-    const ref = await adminDb().collection('accounts').doc(authenticatorAccountId).get();
-    if (!ref.exists) return badRequest('The chosen 2FA authenticator account does not exist.');
-  }
 
-  await saveCredentials(accountId, fields, authenticatorAccountId);
+  await saveCredentials(accountId, fields);
   await writeActivityLog({
     caller,
     action: 'account.credentials_edited',

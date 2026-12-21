@@ -5,7 +5,7 @@ import { jsonBody, withAuth, badRequest } from '@/server/route';
 import { canStoreCredentials, fillMissingCredentials } from '@/server/accountCredentials';
 import { openAccountComment } from '@/server/profileTasks';
 import { parseCredentials, parsedFields } from '@/modules/accounts/parseCredentials';
-import { credentialSummary } from '@/modules/accounts/credentials';
+import { credentialFilled } from '@/modules/accounts/credentials';
 import { writeActivityLog } from '@/server/activityLog';
 
 // POST /api/accounts/credentials/import  { commit?: boolean }
@@ -37,7 +37,7 @@ export const POST = withAuth(async (req: Request, caller: Caller) => {
     const parsedList = parsedFields(parsed);
     if (!parsedList.length) continue;
 
-    const already = credentialSummary(doc.data()).filled;
+    const already = [...credentialFilled(doc.data())];
     const filled = commit ? await fillMissingCredentials(doc.id, parsed) : parsedList.filter((f) => !already.includes(f));
     results.push({ accountId: doc.id, label: String(doc.get('label') ?? doc.id), alreadyFilled: already, parsed: parsedList, filled });
   }

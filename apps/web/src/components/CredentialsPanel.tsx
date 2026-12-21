@@ -1,52 +1,44 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { KeyRound, Eye, EyeOff, Save, X, DownloadCloud, Loader2 } from 'lucide-react';
 import { apiGet, apiPut, apiPost, ApiError } from '@/lib/api';
-import { subscribe, q } from '@/lib/data';
+import CredentialForm, { mergeSuggestions, type Suggestions } from '@/components/CredentialForm';
 import {
-  CRED_FIELDS,
-  CRED_LABELS,
-  CRED_MULTILINE,
-  credentialSummary,
-  type CredentialField,
+  CRED_FIELD_DEFS,
+  credentialFilled,
   type CredentialReveal,
   type CredentialValues,
 } from '@/modules/accounts/credentials';
 
-// The account's own logins, encrypted at rest. Owner only — the parent renders
-// this card for owners, and the routes enforce it again. Collapsed, it shows
-// only which fields are filled and which Gmail holds the 2FA authenticator;
-// nothing secret is on screen until "Reveal & edit", which fetches the
-// decrypted values and audits the reveal.
-
-type AccountRef = { id: string; label: string };
+// The account's own logins, encrypted at rest (except the Reddit username, which
+// lives plaintext on the account as the agent's wrong-account safeguard). Owner
+// only — the parent renders this card for owners and the routes enforce it
+// again. Collapsed, it shows only which fields are filled; nothing secret is on
+// screen until "Reveal & edit", which fetches the decrypted values and audits
+// the reveal.
 
 type ImportRow = { accountId: string; label: string; alreadyFilled: string[]; parsed: string[]; filled: string[] };
 
 export default function CredentialsPanel({ accountId, account }: { accountId: string; account: Record<string, unknown> }) {
-  const summary = credentialSummary(account);
-  const [accounts, setAccounts] = useState<AccountRef[]>([]);
+  const filled = credentialFilled(account);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [values, setValues] = useState<CredentialValues>({});
-  const [authId, setAuthId] = useState('');
   const [reveal, setReveal] = useState(false);
   const [importRows, setImportRows] = useState<ImportRow[] | null>(null);
+  const [pooled, setPooled] = useState<Suggestions>({});
 
+  // Pool the provider / 2FA-email pick-lists across every account, so a value
+  // typed on another account is offered here too. Fetched when the owner opens
+  // the editor (this card renders for owners only).
   useEffect(() => {
-    return subscribe<Record<string, unknown>>(
-      q.accounts(),
-      (docs) => setAccounts(docs.map((d) => ({ id: String(d.id), label: String(d.label ?? d.id) }))),
-      () => setAccounts([]),
-    );
-  }, []);
-
-  const authLabel = useMemo(
-    () => accounts.find((a) => a.id === summary.authenticatorAccountId)?.label ?? (summary.authenticatorAccountId ? '(unknown account)' : ''),
-    [accounts, summary.authenticatorAccountId],
-  );
+    if (!editing) return;
+    apiGet<{ suggestions: Suggestions }>('/api/accounts/credentials/suggestions')
+      .then((r) => setPooled(r.suggestions ?? {}))
+      .catch(() => {});
+  }, [editing]);
 
   async function openEditor() {
     setBusy(true);
@@ -54,7 +46,6 @@ export default function CredentialsPanel({ accountId, account }: { accountId: st
     try {
       const v = await apiGet<CredentialReveal>(`/api/accounts/${accountId}/credentials`);
       setValues(v.fields ?? {});
-      setAuthId(v.authenticatorAccountId ?? '');
       setReveal(false);
       setEditing(true);
     } catch (err) {
@@ -68,7 +59,7 @@ export default function CredentialsPanel({ accountId, account }: { accountId: st
     setBusy(true);
     setError(null);
     try {
-      await apiPut(`/api/accounts/${accountId}/credentials`, { fields: values, authenticatorAccountId: authId });
+      await apiPut(`/api/accounts/${accountId}/credentials`, { fields: values });
       setEditing(false);
       setValues({});
     } catch (err) {
@@ -83,8 +74,7 @@ export default function CredentialsPanel({ accountId, account }: { accountId: st
     setError(null);
     try {
       const r = await apiPost<{ accounts: ImportRow[] }>('/api/accounts/credentials/import', { commit });
-      setImportRows(r.accounts);
-      if (commit) setImportRows(r.accounts.filter((x) => x.filled.length));
+      setImportRows(commit ? r.accounts.filter((x) => x.filled.length) : r.accounts);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Import failed.');
     } finally {
@@ -111,18 +101,16 @@ export default function CredentialsPanel({ accountId, account }: { accountId: st
       {!editing ? (
         <>
           <p className="text-dim small" style={{ marginTop: 0 }}>
-            Logins for this account, stored encrypted. Only the owner can reveal them, and every reveal is logged.
+            Logins for this account, stored encrypted (the Reddit username is kept in the clear). Only the owner can reveal them, and every
+            reveal is logged.
           </p>
           <div className="small" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
-            {CRED_FIELDS.map((f) => (
-              <span key={f} className="chip" style={{ opacity: summary.filled.includes(f) ? 1 : 0.4 }}>
-                {summary.filled.includes(f) ? '●' : '○'} {CRED_LABELS[f]}
+            {CRED_FIELD_DEFS.map((f) => (
+              <span key={f.key} className="chip" style={{ opacity: filled.has(f.key) ? 1 : 0.4 }}>
+                {filled.has(f.key) ? '●' : '○'} {f.side === 'gmail' ? 'Gmail' : 'Reddit'} {f.label}
               </span>
             ))}
           </div>
-          <p className="small text-dim" style={{ marginBottom: 8 }}>
-            2FA authenticator kept under: <strong>{authLabel || 'not set'}</strong>
-          </p>
           <button className="btn btn-ghost btn-sm" onClick={() => runImport(false)} disabled={busy}>
             <DownloadCloud size={13} /> Import logins from notes (all accounts)…
           </button>
@@ -159,40 +147,14 @@ export default function CredentialsPanel({ accountId, account }: { accountId: st
               {reveal ? <EyeOff size={13} /> : <Eye size={13} />} {reveal ? 'Hide values' : 'Show values'}
             </button>
           </div>
-          {CRED_FIELDS.map((f) => (
-            <label key={f} className="field" style={{ display: 'block', marginBottom: 10 }}>
-              <span className="small text-dim">{CRED_LABELS[f]}</span>
-              {CRED_MULTILINE[f] ? (
-                <textarea
-                  value={values[f] ?? ''}
-                  onChange={(e) => setValues((v) => ({ ...v, [f]: e.target.value }))}
-                  rows={3}
-                  style={{ width: '100%', fontFamily: reveal ? 'inherit' : 'monospace', WebkitTextSecurity: reveal ? 'none' : 'disc' } as React.CSSProperties}
-                />
-              ) : (
-                <input
-                  type={reveal ? 'text' : 'password'}
-                  autoComplete="off"
-                  value={values[f] ?? ''}
-                  onChange={(e) => setValues((v) => ({ ...v, [f]: e.target.value }))}
-                  style={{ width: '100%' }}
-                />
-              )}
-            </label>
-          ))}
-          <label className="field" style={{ display: 'block', marginBottom: 12 }}>
-            <span className="small text-dim">2FA authenticator kept under which Gmail account</span>
-            <select value={authId} onChange={(e) => setAuthId(e.target.value)} style={{ width: '100%' }}>
-              <option value="">— none / external —</option>
-              {accounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.label}
-                  {a.id === accountId ? ' (this account)' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <CredentialForm
+            values={values}
+            reveal={reveal}
+            suggestions={mergeSuggestions(pooled, [values])}
+            onChange={setValues}
+            idPrefix={`panel-${accountId}`}
+          />
+          <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
             <button className="btn btn-primary btn-sm" onClick={save} disabled={busy}>
               {busy ? <Loader2 size={13} className="spin" /> : <Save size={13} />} Save
             </button>
