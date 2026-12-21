@@ -19,7 +19,7 @@ import { LlmError, type LlmCallInput, type LlmCallResult, type ResolvedModel } f
 import { describeNetworkError, isTransientNetworkError, withNetworkRetry } from '@/lib/netError';
 
 interface RawResponse {
-  choices?: Array<{ message?: { content?: string } }>;
+  choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
   usage?: { prompt_tokens?: number; completion_tokens?: number };
   error?: { message?: string };
 }
@@ -47,7 +47,7 @@ export async function callOpenAiCompatible(
 
   // One more try when the line drops — before the reply, or part-way through
   // it. An HTTP error is the provider answering, and is not retried.
-  const send = () =>
+  const send = (think: boolean) =>
     fetch(provider.baseUrl, {
       method: 'POST',
       headers: { Authorization: `Bearer ${model.apiKey}`, 'Content-Type': 'application/json' },
@@ -59,27 +59,40 @@ export async function callOpenAiCompatible(
         ],
         ...(json ? { response_format: { type: 'json_object' } } : {}),
         temperature,
-        max_tokens: maxTokens + reasoningBudget,
-        ...(thinks ? { reasoning: { max_tokens: reasoningBudget } } : {}),
+        max_tokens: maxTokens + (think ? reasoningBudget : 0),
+        ...(thinks ? { reasoning: think ? { max_tokens: reasoningBudget } : { enabled: false } } : {}),
       }),
     });
 
-  let res: Response;
-  let body: RawResponse | null;
-  try {
-    ({ res, body } = await withNetworkRetry(async () => {
-      const res = await send();
-      return { res, body: res.ok ? ((await res.json()) as RawResponse) : null };
-    }));
-  } catch (err) {
-    if (isTransientNetworkError(err)) throw new LlmError(502, describeNetworkError(`${provider.label} request failed`, err));
-    if (err instanceof SyntaxError) throw new LlmError(502, `${provider.label} returned a reply that is not JSON.`);
-    throw new LlmError(502, `${provider.label} request failed: ${err instanceof Error ? err.message : String(err)}`);
-  }
+  const request = async (think: boolean): Promise<RawResponse> => {
+    let res: Response;
+    let body: RawResponse | null;
+    try {
+      ({ res, body } = await withNetworkRetry(async () => {
+        const res = await send(think);
+        return { res, body: res.ok ? ((await res.json()) as RawResponse) : null };
+      }));
+    } catch (err) {
+      if (isTransientNetworkError(err)) throw new LlmError(502, describeNetworkError(`${provider.label} request failed`, err));
+      if (err instanceof SyntaxError) throw new LlmError(502, `${provider.label} returned a reply that is not JSON.`);
+      throw new LlmError(502, `${provider.label} request failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (!res.ok || !body) {
+      const text = await res.text().catch(() => '');
+      throw new LlmError(502, `${provider.label} returned ${res.status}: ${text.slice(0, 300)}`);
+    }
+    return body;
+  };
 
-  if (!res.ok || !body) {
-    const text = await res.text().catch(() => '');
-    throw new LlmError(502, `${provider.label} returned ${res.status}: ${text.slice(0, 300)}`);
+  let body = await request(thinks);
+  // The thinking cap is a request, not a limit: Sonnet 5 can think straight
+  // through it and spend the whole max_tokens, so the reply ends on "length"
+  // with no answer at all (measured 2026-12-21 on the autopilot pick: 1,624 of
+  // 1,624 tokens thinking, three times in a row). Asking the same again fails
+  // the same way, so ask once more with thinking off: the model answers at once.
+  const first = body.choices?.[0];
+  if (thinks && !first?.message?.content && first?.finish_reason === 'length' && !body.error?.message) {
+    body = await request(false);
   }
 
   // OpenRouter can answer 200 with an error object in the body (upstream refused,
