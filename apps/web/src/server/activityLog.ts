@@ -42,6 +42,12 @@ export type LogAction =
   | 'warmup.session_cancelled'
   | 'account.comment_revealed'
   | 'account.comment_edited'
+  // The credentials vault (server/accountCredentials.ts): the account's own
+  // logins. A reveal hands plaintext to the owner's browser and an edit changes
+  // what is stored, so both are audited; the metadata NEVER carries a value.
+  | 'account.credentials_revealed'
+  | 'account.credentials_edited'
+  | 'account.credentials_imported'
   | 'warmup.autopilot_on'
   | 'warmup.autopilot_comment_now'
   | 'warmup.autopilot_comments_on'

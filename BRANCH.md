@@ -8,6 +8,11 @@ _Last updated 2026-12-20 · everything below is **in production** except the RCN
 - Engage also has a small Reddit-like **test page** that outside bot detectors (Google reCAPTCHA and others) can score while the agent scrolls, joins and comments on it. It only runs on a development machine, not on the live site. It now also includes Cloudflare's "verify you are human" check and the open-source BotD check.
 - Each self-check also notes what the browser tells websites about the computer — screen size, sharpness, window size and graphics card — so profiles can be set to match a real laptop.
 
+## An encrypted vault for each account's logins (new — 21 Dec, Engage)
+- On an account's Settings tab (owner only) there is a new **Credentials** card: the account's Gmail address and password, Reddit password, recovery email, and free-text 2FA notes. Everything is stored encrypted; the owner clicks to reveal, and every reveal is logged.
+- A dropdown records **which Gmail account holds this account's 2FA authenticator app**, so it is easy to find later.
+- A one-click **import** reads the logins already written in each account's notes and fills any empty field, without overwriting anything. The plain text stays on the server; the preview shows only which fields would be filled, never a value.
+
 ## New profiles skip RCN internet addresses (new — 20 Dec, Engage)
 - When a new AdsPower profile is created, Engage first checks which internet provider its proxy comes out on. If it is RCN, the profile is not created and the form says why: Cloudflare's "Verify you are human" check asks every RCN address we tried for a tick, while Comcast and Virgin Media addresses pass without one. Existing accounts on RCN are left as they are.
 

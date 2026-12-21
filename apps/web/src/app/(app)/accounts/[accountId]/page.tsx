@@ -15,6 +15,7 @@ import type { AccountActivity } from '@/server/accountActivity';
 import ShopifyAccountPanel from '@/components/shopify/ShopifyAccountPanel';
 import HumanCheckBanner from '@/components/HumanCheckBanner';
 import AccountIpCard from '@/components/AccountIpCard';
+import CredentialsPanel from '@/components/CredentialsPanel';
 import DeleteAccountDialog from '@/components/DeleteAccountDialog';
 import { accountPlatform, handleOf } from '@/modules/accounts/platform';
 
@@ -33,6 +34,7 @@ export default function AccountDetailPage({ params }: { params: Promise<{ accoun
     profile?.role === 'owner' ||
     profile?.role === 'admin' ||
     !!profile?.globalPermissions?.includes('accounts.manage');
+  const isOwner = profile?.role === 'owner';
 
   const [tab, setTab] = useState<Tab>('dashboard');
   const [account, setAccount] = useState<Record<string, unknown> | null>(null);
@@ -163,6 +165,8 @@ export default function AccountDetailPage({ params }: { params: Promise<{ accoun
                     <AccountForm mode="edit" accountId={accountId} initial={initialForm} onDone={() => setTab('dashboard')} />
                   )}
                 </section>
+
+                {isOwner && <CredentialsPanel accountId={accountId} account={account} />}
 
                 <section className="card">
                   <div className="card-head">
