@@ -32,6 +32,16 @@ export interface CredentialReveal {
   authenticatorAccountId: string;
 }
 
+/** One account's revealed credentials for the central vault page. */
+export interface CredentialRow {
+  accountId: string;
+  label: string;
+  username: string;
+  platform: string;
+  authenticatorAccountId: string;
+  fields: CredentialValues;
+}
+
 export const isCredentialField = (k: string): k is CredentialField =>
   (CRED_FIELDS as readonly string[]).includes(k);
 

@@ -12,6 +12,7 @@ _Last updated 2026-12-20 · everything below is **in production** except the RCN
 - On an account's Settings tab (owner only) there is a new **Credentials** card: the account's Gmail address and password, Reddit password, recovery email, and free-text 2FA notes. Everything is stored encrypted; the owner clicks to reveal, and every reveal is logged.
 - A dropdown records **which Gmail account holds this account's 2FA authenticator app**, so it is easy to find later.
 - A one-click **import** reads the logins already written in each account's notes and fills any empty field, without overwriting anything. The plain text stays on the server; the preview shows only which fields would be filled, never a value.
+- A central **Credentials** page (Accounts → Credentials, owner only) lists every account's logins in one table. It opens showing only which fields are filled; "Reveal all" shows the values, with a copy button on each, and the whole reveal is logged once.
 
 ## New profiles skip RCN internet addresses (new — 20 Dec, Engage)
 - When a new AdsPower profile is created, Engage first checks which internet provider its proxy comes out on. If it is RCN, the profile is not created and the form says why: Cloudflare's "Verify you are human" check asks every RCN address we tried for a tick, while Comcast and Virgin Media addresses pass without one. Existing accounts on RCN are left as they are.

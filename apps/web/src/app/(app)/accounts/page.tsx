@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Plus, Users, Trash2, X, Flame, ArrowRight, Globe, TriangleAlert, Package } from 'lucide-react';
+import { Plus, Users, Trash2, X, Flame, ArrowRight, Globe, TriangleAlert, Package, KeyRound } from 'lucide-react';
 import PageHeader from '@/components/PageHeader';
 import AgentControls from '@/components/AgentControls';
 import ActivityList from '@/components/ActivityList';
@@ -177,6 +177,11 @@ export default function AccountsPage() {
               <Link href="/accounts/proxies" className="btn btn-secondary btn-sm">
                 <Globe size={14} /> Proxies
               </Link>
+              {profile?.role === 'owner' && (
+                <Link href="/accounts/credentials" className="btn btn-secondary btn-sm">
+                  <KeyRound size={14} /> Credentials
+                </Link>
+              )}
               <button className="btn btn-primary btn-sm" onClick={() => setShowForm(true)}>
                 <Plus size={14} /> Add account
               </button>

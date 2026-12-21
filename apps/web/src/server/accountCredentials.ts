@@ -7,6 +7,7 @@ import {
   CRED_FIELDS,
   type CredentialField,
   type CredentialReveal,
+  type CredentialRow,
   type CredentialValues,
 } from '@/modules/accounts/credentials';
 
@@ -113,9 +114,9 @@ export async function fillMissingCredentials(accountId: string, parsed: Credenti
   return added;
 }
 
-/** Owner only — the route enforces it and audits the reveal. Returns '' for any
- *  field that is not stored. */
-export async function revealCredentials(accountId: string): Promise<CredentialReveal> {
+/** Decrypt an account's stored fields. A field that cannot be decrypted (key
+ *  rotated out, edited doc) is reported as '' rather than failing the reveal. */
+async function openStoredFields(accountId: string): Promise<CredentialValues> {
   const snap = await adminDb().collection('accountSecrets').doc(accountId).get();
   const stored = (snap.exists ? snap.get('credentials') : null) as Record<string, SecretEnvelope> | null | undefined;
   const fields: CredentialValues = {};
@@ -126,12 +127,39 @@ export async function revealCredentials(accountId: string): Promise<CredentialRe
       try {
         fields[field] = openSecret(env, ctxFor(accountId, field));
       } catch {
-        // A field that cannot be decrypted (key rotated out, edited doc) is
-        // reported as empty rather than failing the whole reveal.
         fields[field] = '';
       }
     }
   }
+  return fields;
+}
+
+/** Owner only — the route enforces it and audits the reveal. Returns '' for any
+ *  field that is not stored. */
+export async function revealCredentials(accountId: string): Promise<CredentialReveal> {
+  const fields = await openStoredFields(accountId);
   const acc = await adminDb().collection('accounts').doc(accountId).get();
   return { fields, authenticatorAccountId: String(acc.exists ? acc.get('authenticatorAccountId') ?? '' : '') };
+}
+
+/**
+ * Every account's credentials in one shot, for the central vault page. OWNER
+ * ONLY — the route enforces it and writes ONE audit entry for the whole reveal.
+ * Returns a row per account (empty fields included) so the page is a complete
+ * roster, not only the accounts that happen to have a login stored.
+ */
+export async function revealAllCredentials(): Promise<CredentialRow[]> {
+  const accs = await adminDb().collection('accounts').get();
+  const rows: CredentialRow[] = [];
+  for (const a of accs.docs) {
+    rows.push({
+      accountId: a.id,
+      label: String(a.get('label') ?? a.id),
+      username: String(a.get('username') ?? ''),
+      platform: String(a.get('platform') ?? 'reddit'),
+      authenticatorAccountId: String(a.get('authenticatorAccountId') ?? ''),
+      fields: await openStoredFields(a.id),
+    });
+  }
+  return rows.sort((x, y) => x.label.localeCompare(y.label));
 }
