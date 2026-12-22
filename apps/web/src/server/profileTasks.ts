@@ -140,13 +140,15 @@ export function canStoreComment(): boolean {
 
 export async function saveAccountComment(accountId: string, comment: string): Promise<void> {
   const text = comment.trim();
+  // The same document holds the credentials vault (server/accountCredentials.ts):
+  // touch only `comment`, never replace or delete the whole document.
   const ref = adminDb().collection('accountSecrets').doc(accountId);
   if (!text) {
-    await ref.delete();
+    if ((await ref.get()).exists) await ref.update({ comment: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp() });
     await adminDb().collection('accounts').doc(accountId).set({ hasComment: false }, { merge: true });
     return;
   }
-  await ref.set({ comment: sealSecret(text, ctxFor(accountId)), updatedAt: FieldValue.serverTimestamp() });
+  await ref.set({ comment: sealSecret(text, ctxFor(accountId)), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
   await adminDb().collection('accounts').doc(accountId).set({ hasComment: true }, { merge: true });
 }
 

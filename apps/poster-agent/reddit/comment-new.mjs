@@ -80,12 +80,15 @@ export async function readLoggedInUser(page) {
         for (let n = el, i = 0; n && i < 5; n = n.parentElement, i++) out.push(n.tagName.toLowerCase() + (n.id ? '#' + n.id : ''));
         return out.join('<');
       };
-      const read = (sel, strong) =>
+      const read = (sel, strong, attr = 'username') =>
         [...document.querySelectorAll(sel)]
           .filter((el) => !el.closest(adSel))
-          .map((el) => ({ name: el.getAttribute('username') || '', strong, where: where(el) }))
+          .map((el) => ({ name: (el.getAttribute(attr) || '').trim(), strong, where: where(el) }))
           .filter((r) => r.name);
       return [
+        // The page root names the signed-in account on every new-Reddit page,
+        // the home feed included (seen 2026-12-22: <shreddit-app logged-in-username="…">).
+        ...read('shreddit-app[logged-in-username]', true, 'logged-in-username'),
         ...read('after-login-toast-dispatcher[username]', true),
         ...read('achievements-entrypoint[username]', true),
         ...read('#right-sidebar-container community-author-flair[username], aside community-author-flair[username]', false),

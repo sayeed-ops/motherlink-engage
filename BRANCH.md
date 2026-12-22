@@ -1,6 +1,19 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-21 · everything below is now **in production** (main = this note's commit after today's ship), including the RCN check and the logins vault. The 20 Dec agent changes still need UPDATE.bat on the server._
+_Last updated 2026-12-22 · everything below is **in production** (main = this note's commit after today's ship). The 22 Dec agent change and the 20 Dec agent changes need UPDATE.bat on the server._
+
+
+## Account categories (new — 22 Dec, Engage)
+- On the Accounts page you can create your own categories (name and colour), put many accounts into one at once, and filter the list by one or more categories — or show the accounts with no category.
+- Categories can be renamed, recoloured, reordered and deleted; deleting one simply takes it off every account.
+
+## A comment box in the logins vault, and easier pick-lists (new — 22 Dec, Engage)
+- Each account's logins popup has a **Comment** box for anything worth remembering. It is encrypted like everything else there.
+- Clicking a Provider or 2FA email box now shows every value used before, and Chrome no longer covers it with its own saved-password popup.
+- Fixed: saving or clearing an account's separate remark comment used to erase that account's stored logins. It no longer does.
+
+## The agent reads which Reddit account is signed in without visiting a profile (new — 22 Dec, agent)
+- Reddit writes the signed-in username into every page. The agent now reads it from whatever page it is on, so its "is this the right account?" check works everywhere and never has to open a profile page to find out.
 
 ## A bot self-check you can switch on per account (new — 20 Dec, agent + Engage)
 - On an account's Autopilot tab there is a new **Bot self-check** switch, off by default. When it is on, each warm-up or comment also runs a public bot test in a separate tab of the same browser, before and after the Reddit work, and Activity → Details shows whether it looked human or which signals fired.
