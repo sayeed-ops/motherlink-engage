@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Copy } from 'lucide-react';
 import {
   CRED_FIELD_DEFS,
+  CRED_VALUE_MAX,
   fieldsOfSide,
   type CredentialValues,
   type CredSide,
@@ -19,7 +20,7 @@ import {
 
 export type Suggestions = Record<string, string[]>;
 
-const SIDE_LABEL: Record<CredSide, string> = { gmail: 'Gmail', reddit: 'Reddit' };
+const SIDE_LABEL: Record<CredSide, string> = { gmail: 'Gmail', reddit: 'Reddit', general: 'General' };
 
 function CopyHelper({
   side,
@@ -66,6 +67,87 @@ function CopyHelper({
   );
 }
 
+/** Pick-or-type box with our own dropdown (a <datalist> loses to Chrome's
+ *  saved-password popup and hides entries that don't match the current text).
+ *  Opens on focus with every past value; typing narrows it. */
+function ComboInput({
+  id,
+  value,
+  options,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  options: string[];
+  onChange: (v: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState(false);
+  const q = value.trim().toLowerCase();
+  const shown = typed && q ? options.filter((o) => o.toLowerCase().includes(q)) : options;
+  return (
+    <div style={{ position: 'relative' }}>
+      <input
+        id={id}
+        name={id}
+        type="text"
+        autoComplete={`off-${id}`}
+        data-1p-ignore
+        data-lpignore="true"
+        role="combobox"
+        aria-expanded={open}
+        aria-controls={`${id}-list`}
+        value={value}
+        onFocus={() => {
+          setTyped(false);
+          setOpen(true);
+        }}
+        onBlur={() => setOpen(false)}
+        onChange={(e) => {
+          setTyped(true);
+          setOpen(true);
+          onChange(e.target.value);
+        }}
+        onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
+        style={{ width: '100%' }}
+      />
+      {open && shown.length > 0 && (
+        <ul
+          id={`${id}-list`}
+          role="listbox"
+          style={{
+            position: 'absolute', zIndex: 70, left: 0, right: 0, top: 'calc(100% + 4px)', margin: 0, padding: 4,
+            listStyle: 'none', background: 'var(--bg-elevated)', border: '1px solid var(--border)',
+            borderRadius: 'var(--radius-sm)', boxShadow: 'var(--shadow-card-hover)', maxHeight: 220, overflowY: 'auto',
+          }}
+        >
+          {shown.map((o) => (
+            <li
+              key={o}
+              role="option"
+              aria-selected={o === value}
+              // mousedown, not click: it fires before the input's blur closes the list
+              onMouseDown={(e) => {
+                e.preventDefault();
+                onChange(o);
+                setOpen(false);
+              }}
+              style={{
+                padding: '6px 10px', borderRadius: 'var(--radius-sm)', cursor: 'pointer',
+                fontWeight: o === value ? 600 : 400,
+              }}
+              onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--row-hover)')}
+              onMouseLeave={(e) => (e.currentTarget.style.background = '')}
+            >
+              {o}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function SideColumn({
   side,
   values,
@@ -88,30 +170,38 @@ function SideColumn({
       <h4 style={{ margin: '0 0 8px' }}>{SIDE_LABEL[side]}</h4>
       <CopyHelper side={side} values={values} onApply={onApplyCopy} />
       {fieldsOfSide(side).map((f) => {
-        const listId = f.combobox ? `${idPrefix}-${f.key}-list` : undefined;
         const opts = f.combobox ? suggestions[f.key] ?? [] : [];
+        // Chrome's password manager ignores autocomplete="off" and pops saved
+        // Reddit logins over any text box near a password box. Unknown tokens
+        // ("off-<key>") and "new-password" stop it; the pick-list is our own.
+        const ac = f.role === 'password' || f.role === 'twofaKey' ? 'new-password' : `off-${f.key}`;
         return (
-          <label key={f.key} className="field" style={{ display: 'block', marginBottom: 10 }}>
-            <span className="small text-dim">
+          <div key={f.key} className="field" style={{ display: 'block', marginBottom: 10 }}>
+            <label htmlFor={`${idPrefix}-${f.key}`} className="small text-dim">
               {f.label}
               {!f.secret && <span style={{ marginLeft: 6, opacity: 0.6 }}>(stored in the clear)</span>}
-            </span>
-            <input
-              type={f.secret && !reveal ? 'password' : 'text'}
-              autoComplete="off"
-              list={listId}
-              value={values[f.key] ?? ''}
-              onChange={(e) => onChange(f.key, e.target.value)}
-              style={{ width: '100%' }}
-            />
-            {listId && (
-              <datalist id={listId}>
-                {opts.map((o) => (
-                  <option key={o} value={o} />
-                ))}
-              </datalist>
+            </label>
+            {f.combobox ? (
+              <ComboInput
+                id={`${idPrefix}-${f.key}`}
+                value={String(values[f.key] ?? '')}
+                options={opts}
+                onChange={(v) => onChange(f.key, v)}
+              />
+            ) : (
+              <input
+                id={`${idPrefix}-${f.key}`}
+                name={`${idPrefix}-${f.key}`}
+                type={f.secret && !reveal ? 'password' : 'text'}
+                autoComplete={ac}
+                data-1p-ignore
+                data-lpignore="true"
+                value={values[f.key] ?? ''}
+                onChange={(e) => onChange(f.key, e.target.value)}
+                style={{ width: '100%' }}
+              />
             )}
-          </label>
+          </div>
         );
       })}
     </div>
@@ -138,18 +228,42 @@ export default function CredentialForm({
     onChange(next);
   };
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20 }}>
-      {(['gmail', 'reddit'] as CredSide[]).map((side) => (
-        <SideColumn
-          key={side}
-          side={side}
-          values={values}
-          reveal={reveal}
-          suggestions={suggestions}
-          onChange={set}
-          onApplyCopy={applyCopy}
-          idPrefix={idPrefix}
-        />
+    <div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20 }}>
+        {(['gmail', 'reddit'] as CredSide[]).map((side) => (
+          <SideColumn
+            key={side}
+            side={side}
+            values={values}
+            reveal={reveal}
+            suggestions={suggestions}
+            onChange={set}
+            onApplyCopy={applyCopy}
+            idPrefix={idPrefix}
+          />
+        ))}
+      </div>
+      {fieldsOfSide('general').map((f) => (
+        <label key={f.key} className="field" style={{ display: 'block', marginTop: 4 }}>
+          <span className="small text-dim">{f.label} (encrypted, only you can read it)</span>
+          {f.secret && !reveal && String(values[f.key] ?? '') ? (
+            <div
+              className="text-dim small"
+              style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', padding: '8px 12px' }}
+            >
+              ●●●●●● hidden. Click “Show values” to read or edit it.
+            </div>
+          ) : (
+            <textarea
+              rows={4}
+              maxLength={CRED_VALUE_MAX}
+              placeholder="Anything worth remembering about this account"
+              value={values[f.key] ?? ''}
+              onChange={(e) => set(f.key, e.target.value)}
+              style={{ width: '100%', height: 'auto', minHeight: 90, padding: '8px 12px', resize: 'vertical' }}
+            />
+          )}
+        </label>
       ))}
     </div>
   );

@@ -3,7 +3,7 @@ import { requireOwner, type Caller } from '@/server/auth';
 import { adminDb } from '@/server/admin';
 import { badRequest, jsonBody, withAuth } from '@/server/route';
 import { canStoreCredentials, revealCredentials, saveCredentials } from '@/server/accountCredentials';
-import { CRED_FIELDS, type CredentialValues } from '@/modules/accounts/credentials';
+import { CRED_FIELDS, CRED_VALUE_MAX, type CredentialValues } from '@/modules/accounts/credentials';
 import { writeActivityLog } from '@/server/activityLog';
 
 // GET /api/accounts/[accountId]/credentials — reveal the account's logins
@@ -48,6 +48,7 @@ export const PUT = withAuth<Ctx>(async (req: Request, caller: Caller, ctx: Ctx) 
     const v = rawFields[f];
     if (typeof v === 'string') fields[f] = v;
     else if (v !== undefined) return badRequest(`\`${f}\` must be text.`);
+    if (typeof v === 'string' && v.length > CRED_VALUE_MAX) return badRequest(`\`${f}\` is too long (max ${CRED_VALUE_MAX} characters).`);
   }
 
   await saveCredentials(accountId, fields);

@@ -10,9 +10,13 @@
 // Everything is encrypted EXCEPT the Reddit username: it lives in plaintext on
 // the account (`account.username`) because the posting agent reads it as the
 // wrong-account safeguard before every comment. The vault form edits it there.
+//
+// Below the two sides sits a free-text comment (side 'general'), sealed like the
+// rest. It is the vault's own note and is NOT the account comment that is copied
+// into the AdsPower remark (server/profileTasks.ts).
 
-export type CredSide = 'gmail' | 'reddit';
-export type CredRole = 'provider' | 'identity' | 'password' | 'twofaEmail' | 'twofaKey';
+export type CredSide = 'gmail' | 'reddit' | 'general';
+export type CredRole = 'provider' | 'identity' | 'password' | 'twofaEmail' | 'twofaKey' | 'comment';
 
 export interface CredFieldDef {
   key: string;
@@ -25,7 +29,12 @@ export interface CredFieldDef {
   combobox: boolean;
   /** The matching field on the other side, for the "same as" copy helper. */
   parallel?: string;
+  /** Edited in a multi-line box. */
+  multiline?: boolean;
 }
+
+/** Longest value any vault field accepts. */
+export const CRED_VALUE_MAX = 4000;
 
 export const CRED_FIELD_DEFS: CredFieldDef[] = [
   { key: 'gmailProvider', side: 'gmail', role: 'provider', label: 'Provider', secret: true, combobox: true, parallel: 'redditProvider' },
@@ -38,6 +47,7 @@ export const CRED_FIELD_DEFS: CredFieldDef[] = [
   { key: 'redditPassword', side: 'reddit', role: 'password', label: 'Password', secret: true, combobox: false, parallel: 'gmailPassword' },
   { key: 'reddit2faEmail', side: 'reddit', role: 'twofaEmail', label: '2FA email (authenticator key stored under)', secret: true, combobox: true, parallel: 'gmail2faEmail' },
   { key: 'reddit2faKey', side: 'reddit', role: 'twofaKey', label: '2FA key', secret: true, combobox: false, parallel: 'gmail2faKey' },
+  { key: 'vaultComment', side: 'general', role: 'comment', label: 'Comment', secret: true, combobox: false, multiline: true },
 ];
 
 export const CRED_FIELDS = CRED_FIELD_DEFS.map((f) => f.key);

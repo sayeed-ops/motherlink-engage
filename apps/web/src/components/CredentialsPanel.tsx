@@ -107,7 +107,7 @@ export default function CredentialsPanel({ accountId, account }: { accountId: st
           <div className="small" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
             {CRED_FIELD_DEFS.map((f) => (
               <span key={f.key} className="chip" style={{ opacity: filled.has(f.key) ? 1 : 0.4 }}>
-                {filled.has(f.key) ? '●' : '○'} {f.side === 'gmail' ? 'Gmail' : 'Reddit'} {f.label}
+                {filled.has(f.key) ? '●' : '○'} {f.side === 'gmail' ? 'Gmail ' : f.side === 'reddit' ? 'Reddit ' : ''}{f.label}
               </span>
             ))}
           </div>
