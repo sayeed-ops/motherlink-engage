@@ -22,6 +22,14 @@ import { flagOf, placeOf, type AccountProxyIp } from '@/modules/accounts/proxyPo
 import { normalizeCommunityList } from '@/modules/reddit/subreddits';
 import { joinedCommunities } from '@/modules/reddit/joined';
 import { autopilotTabHref, useHoldsReport } from '@/components/CommentHolds';
+import {
+  BulkCategoryBar,
+  CategoryBadges,
+  CategoryFilterBar,
+  ManageCategoriesDialog,
+  useAccountCategories,
+} from '@/components/AccountCategories';
+import { categoriesOf, matchesCategoryFilter } from '@/modules/accounts/categories';
 
 // Posting identities — the Reddit accounts the tool can post FROM.
 //
@@ -69,6 +77,8 @@ interface Account {
   createdAtMs: number;
   warmupDaysDone: number;
   proxyIp: AccountProxyIp | null;
+  /** Ids of the categories it is in (modules/accounts/categories). */
+  categories: string[];
 }
 
 const ms = (v: unknown): number =>
@@ -148,12 +158,34 @@ export default function AccountsPage() {
           hasComment: a.hasComment === true,
           communities: normalizeCommunityList(a.warmupCommunities).map((c) => ({ name: c.name, comment: c.roles.includes('comment') })),
           joined: joinedCommunities(a),
+          categories: categoriesOf(a),
         };
       })
       .sort((x, y) => x.label.localeCompare(y.label));
   }, [raw]);
 
-  const shown = (accounts ?? []).filter((a) => a.platform === platform);
+  // Categories: the catalogue, the filter, and the bulk-label selection.
+  const { categories, reload: reloadCategories } = useAccountCategories();
+  const [catFilter, setCatFilter] = useState<string[]>([]);
+  const [manageCats, setManageCats] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const knownCats = new Set(categories.map((c) => c.categoryId));
+  const onPlatform = (accounts ?? []).filter((a) => a.platform === platform);
+  const catCounts = new Map<string, number>();
+  for (const a of onPlatform) for (const c of a.categories) catCounts.set(c, (catCounts.get(c) ?? 0) + 1);
+  const uncategorised = onPlatform.filter((a) => !a.categories.some((c) => knownCats.has(c))).length;
+  const shown = onPlatform.filter((a) => matchesCategoryFilter(a.categories, catFilter, knownCats));
+  // Counts across both platforms, for the manage dialog.
+  const allCatCounts = new Map<string, number>();
+  for (const a of accounts ?? []) for (const c of a.categories) allCatCounts.set(c, (allCatCounts.get(c) ?? 0) + 1);
+  const toggleSelected = (id: string) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
   // The account being deleted, by id; the dialog reads its raw document.
   const [deleting, setDeleting] = useState<string | null>(null);
   const deletingRaw = deleting ? (raw ?? []).find((r) => r.id === deleting) : undefined;
@@ -197,6 +229,15 @@ export default function AccountsPage() {
           account={deletingRaw}
           onClose={() => setDeleting(null)}
           onDeleted={() => setDeleting(null)}
+        />
+      )}
+
+      {manageCats && (
+        <ManageCategoriesDialog
+          categories={categories}
+          counts={allCatCounts}
+          onChanged={reloadCategories}
+          onClose={() => setManageCats(false)}
         />
       )}
 
@@ -263,9 +304,40 @@ export default function AccountsPage() {
         </div>
 
 
+        {accounts !== null && (categories.length > 0 || canManage) && (
+          <CategoryFilterBar
+            categories={categories}
+            counts={catCounts}
+            uncategorised={uncategorised}
+            filter={catFilter}
+            onFilter={setCatFilter}
+            canManage={canManage}
+            onManage={() => setManageCats(true)}
+            selecting={selecting}
+            onToggleSelect={() => {
+              setSelecting((v) => !v);
+              setSelected(new Set());
+            }}
+          />
+        )}
+
+        {selecting && canManage && (
+          <BulkCategoryBar
+            categories={categories}
+            selected={selected}
+            shownIds={shown.map((a) => a.accountId)}
+            onSelect={setSelected}
+            onCreated={reloadCategories}
+          />
+        )}
+
         {accounts === null && <p className="text-dim small">Loading…</p>}
 
-        {accounts && shown.length === 0 && !showForm && (
+        {accounts && onPlatform.length > 0 && shown.length === 0 && (
+          <p className="text-dim small">No accounts in the picked categories.</p>
+        )}
+
+        {accounts && onPlatform.length === 0 && !showForm && (
           <div className="card">
             <div className="empty">
               <Users size={20} className="text-faint" />
@@ -284,9 +356,22 @@ export default function AccountsPage() {
             {shown.map((a) => {
               const gate = accountPostGate(a, now);
               return (
-                <article key={a.accountId} className="card">
+                <article
+                  key={a.accountId}
+                  className="card"
+                  style={selecting && selected.has(a.accountId) ? { outline: '2px solid var(--primary)', outlineOffset: -1 } : undefined}
+                >
                   <div className="card-head">
-                    <div style={{ minWidth: 0 }}>
+                    {selecting && (
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${a.label}`}
+                        checked={selected.has(a.accountId)}
+                        onChange={() => toggleSelected(a.accountId)}
+                        style={{ width: 16, height: 16, margin: '2px 8px 0 0', flex: 'none' }}
+                      />
+                    )}
+                    <div style={{ minWidth: 0, flex: 1 }}>
                       <Link href={`/accounts/${a.accountId}`} className="strong-link">
                         {a.label}
                       </Link>
@@ -300,6 +385,7 @@ export default function AccountsPage() {
                           )}
                         </div>
                       )}
+                      <CategoryBadges ids={a.categories} categories={categories} />
                     </div>
                     <span className={`badge ${STATUS_BADGE[a.status]}`}>{a.status}</span>
                   </div>
