@@ -1,7 +1,14 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-24 · everything below is **in production** (main = this note's commit after today's ship). The 24 Dec and 22 Dec agent changes, and the 20 Dec ones, need UPDATE.bat on the server._
+_Last updated 2026-12-24 (evening) · everything below is **in production** (main = this note's commit after today's ship). The 24 Dec and 22 Dec agent changes, and the 20 Dec ones, need UPDATE.bat on the server._
 
+
+## Warm-up comments sound like a fan, not a writer (new — 24 Dec, Engage)
+- Warm-up comments were reading as AI-written: tidy little analyses that "corrected" the thread, often in the shape "it's X, not Y".
+- They now react the way people do — agree and add their own bit, share a small moment, or make a quick joke — in short, plain, casual words.
+- Any version built on "X, not Y" or "the real issue is…" is thrown out before it can be posted.
+- Warm-up comments are now at most 20 words, whatever the community's long comments run to. Brand replies are not affected.
+- When choosing between versions, the autopilot now prefers the short, plain, slightly funny one over the polished one.
 
 ## Each account keeps its own window size (new — 24 Dec, agent)
 - The agent used to make every browser window full-size. On the server that made every account the same 1024×728 window, whatever screen its profile was set to — one more thing the accounts shared.
