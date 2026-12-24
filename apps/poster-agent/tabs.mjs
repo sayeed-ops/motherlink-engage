@@ -130,37 +130,69 @@ async function isDirty(page) {
  * `profileId` + `platform` key the memory. Logs which tab it took and why, so a
  * tab being taken is never a mystery in the log.
  */
-// FULL-SIZE WINDOW (2026-12-06, the operator's ask). AdsPower opens every
-// profile in the same small window, which is one more thing the accounts share
-// and not how people browse. Maximise it — the same as clicking the window's
-// maximise button — every time a job takes its tab. Never throws: a window that
-// will not maximise leaves the job as it was. Logs the claimed screen against
-// the window so a window bigger than the profile's screen shows up in the log.
-async function maximizeWindow(page, log) {
+// WINDOW SIZE (2026-12-24, the operator's ask; was "maximise", 2026-12-06).
+// AdsPower opens every profile in the same small window, which is one more thing
+// the accounts share. Maximising fixed that the wrong way: it fills the SERVER's
+// desktop, so every account got the same window (1024x728 on the AWS box) whatever
+// screen its AdsPower profile claims. Now the window is sized to the profile's own
+// claimed screen (screen.availWidth/availHeight, what sites see): most profiles
+// fill it like a maximised window, some keep a slightly smaller window — chosen
+// from the profile id, so each profile keeps the same habit every time.
+//
+// The real desktop still limits it: Windows will not open a window bigger than
+// the desktop, so the server's desktop must be at least as big as the largest
+// profile screen. When it is not, the window is clamped and the log says so.
+// Never throws: a window that cannot be sized leaves the job as it was.
+function profileHash(id) {
+  let h = 2166136261;
+  for (const ch of String(id || '')) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  return h;
+}
+
+export function windowPlan(profileId, avail) {
+  const h = profileHash(profileId);
+  // Six in ten fill the screen; the rest keep a window 82–95% wide, 86–97% tall.
+  if (h % 10 < 6) return { left: avail.left, top: avail.top, width: avail.width, height: avail.height, full: true };
+  const fw = 0.82 + ((h >>> 4) % 14) / 100;
+  const fh = 0.86 + ((h >>> 9) % 12) / 100;
+  const width = Math.round(avail.width * fw);
+  const height = Math.round(avail.height * fh);
+  const left = avail.left + Math.round(((h >>> 13) % 100) / 100 * (avail.width - width));
+  const top = avail.top + Math.round(((h >>> 19) % 100) / 100 * (avail.height - height) * 0.5);
+  return { left, top, width, height, full: false };
+}
+
+async function fitWindowToProfile(page, profileId, log) {
   try {
+    const scr = await page.evaluate(() => ({
+      left: screen.availLeft || 0,
+      top: screen.availTop || 0,
+      width: screen.availWidth,
+      height: screen.availHeight,
+      sw: screen.width,
+      sh: screen.height,
+      dpr: window.devicePixelRatio,
+    }));
+    const plan = windowPlan(profileId, scr);
     const cdp = await page.target().createCDPSession();
     const { windowId, bounds } = await cdp.send('Browser.getWindowForTarget');
-    if (bounds?.windowState !== 'maximized') {
-      if (bounds?.windowState === 'minimized') await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
-      await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'maximized' } });
+    if (bounds?.windowState && bounds.windowState !== 'normal') await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
+    const same = bounds && Math.abs(bounds.width - plan.width) < 4 && Math.abs(bounds.height - plan.height) < 4 && Math.abs(bounds.left - plan.left) < 4 && Math.abs(bounds.top - plan.top) < 4;
+    if (!same) {
+      await cdp.send('Browser.setWindowBounds', { windowId, bounds: { left: plan.left, top: plan.top, width: plan.width, height: plan.height } });
       await new Promise((r) => setTimeout(r, 400 + Math.random() * 500));
     }
     await cdp.detach().catch(() => {});
-    const m = await page.evaluate(() => ({
-      screen: `${screen.width}x${screen.height}`,
-      avail: `${screen.availWidth}x${screen.availHeight}`,
-      win: `${window.outerWidth}x${window.outerHeight}`,
-      view: `${window.innerWidth}x${window.innerHeight}`,
-      dpr: window.devicePixelRatio,
-    })).catch(() => null);
+    const m = await page.evaluate(() => ({ w: window.outerWidth, h: window.outerHeight, vw: window.innerWidth, vh: window.innerHeight })).catch(() => null);
     if (m) {
-      const [sw, sh] = m.screen.split('x').map(Number);
-      const [ww, wh] = m.win.split('x').map(Number);
-      const tooBig = ww > sw + 16 || wh > sh + 16;
-      log(`window: maximised — window ${m.win}, page ${m.view}, profile screen ${m.screen} (usable ${m.avail}), pixel ratio ${m.dpr}${tooBig ? ' — WINDOW BIGGER THAN THE PROFILE SCREEN' : ''}.`);
+      const clamped = m.w < plan.width - 16 || m.h < plan.height - 16;
+      log(
+        `window: ${plan.full ? 'fills' : 'sized to'} the profile screen — window ${m.w}x${m.h} (asked ${plan.width}x${plan.height}), page ${m.vw}x${m.vh}, profile screen ${scr.sw}x${scr.sh} (usable ${scr.width}x${scr.height}), pixel ratio ${scr.dpr}` +
+          (clamped ? ' — CLAMPED: the server desktop is smaller than this profile’s screen.' : '.'),
+      );
     }
   } catch (e) {
-    log(`window: could not maximise (${e.message}).`);
+    log(`window: could not size the window (${e.message}).`);
   }
 }
 
@@ -186,7 +218,7 @@ export async function openTaskTab(browser, { profileId, platform, log = () => {}
   const id = targetIdOf(page);
   if (id) remember(profileId, platform, id);
   await page.bringToFront().catch(() => {});
-  await maximizeWindow(page, log);
+  await fitWindowToProfile(page, profileId, log);
   log(
     `tab: ${choice.reason === 'new' ? 'opened a new tab' : choice.reason === 'remembered' ? 'reusing the agent’s own tab' : 'reusing an open tab on the site'} for ${platform}` +
       (skippedDirty ? ` (skipped ${skippedDirty} with unsent text)` : '') +

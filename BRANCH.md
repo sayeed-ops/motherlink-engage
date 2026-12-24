@@ -3,6 +3,12 @@
 _Last updated 2026-12-24 · everything below is **in production** (main = this note's commit after today's ship). The 24 Dec and 22 Dec agent changes, and the 20 Dec ones, need UPDATE.bat on the server._
 
 
+## Each account keeps its own window size (new — 24 Dec, agent)
+- The agent used to make every browser window full-size. On the server that made every account the same 1024×728 window, whatever screen its profile was set to — one more thing the accounts shared.
+- Now each window fits its own profile's screen. Most fill it, some are a little smaller, and each account always gets the same size.
+- The older Wasim profiles and Short clips FB now have their own screen sizes in AdsPower too.
+- The server's remote-desktop screen needs to be at least 2560×1440 for the biggest profiles to get their full size.
+
 ## The autopilot can reply to a top comment (new — 24 Dec, Engage + agent)
 - Accounts that earn a lot of karma mostly reply to one of the first comments on a busy post, with one short line that adds to it. The autopilot can now do the same.
 - It is **off for every account** until switched on. On an account's Autopilot tab there is a new **Replies** switch, and a **Run a reply now** button to try one.
