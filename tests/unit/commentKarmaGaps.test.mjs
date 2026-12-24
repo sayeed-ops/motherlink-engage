@@ -146,14 +146,16 @@ test('the prompt carries comment ids so a target can be pointed at', () => {
   assert.match(user, /score=10/);
 });
 
-test('the prompt never asks for a style, tone or length', () => {
+test('the gap prompt asks for a reaction, never a correction, and never sets a length', () => {
   const thread = makeThread(makePost(), comments(['a', 'b', 'c', 'd'], [9, 8, 7, 6]));
   const { system, user } = buildGapPrompt(thread, profileRoom(thread.comments));
   const both = `${system}\n${user}`.toLowerCase();
   // Style must fall out of the gap. Asking a model to pick one produces a
   // model's idea of a style, which is how comments start sounding like comments.
   assert.ok(!/choose a (tone|style)|pick a (tone|style)|write (a )?(funny|humorous)/.test(both));
-  assert.match(system, /never suggest a style/i);
+  // 2026-12-24: angles that "fixed" the thread produced AI-sounding comments.
+  assert.match(system, /a reaction, not a correction/i);
+  assert.match(system, /never suggest a length/i);
 });
 
 test('a title-only post is described as such rather than sent as an empty body', () => {

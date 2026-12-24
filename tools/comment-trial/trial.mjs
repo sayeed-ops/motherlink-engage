@@ -27,7 +27,7 @@ import { normalizeDraft, seenThreadIds } from '../../apps/web/src/modules/forum/
 import { historyFromPosted } from '../../apps/web/src/modules/forum/reply/pipeline.ts';
 import { paceWindow, rankDiscovered, screenDiscovered } from '../../apps/web/src/modules/forum/reader/discovery.ts';
 import { judgeCandidate } from '../../apps/web/src/modules/forum/reply/select.ts';
-import { profileRoom, targetLength, capLength } from '../../apps/web/src/modules/forum/reply/roomProfile.ts';
+import { profileRoom, targetLength, capLength, WARMUP_MAX_WORDS } from '../../apps/web/src/modules/forum/reply/roomProfile.ts';
 import { botTellPressure } from '../../apps/web/src/modules/forum/reply/botTell.ts';
 import { buildGapPrompt, parseGapAnalysis, shouldProceed } from '../../apps/web/src/modules/forum/reply/gaps.ts';
 import { buildGenerationPrompt, parseCandidates } from '../../apps/web/src/modules/forum/reply/generate.ts';
@@ -227,7 +227,7 @@ export async function runTrial(label) {
       const tw = Date.now();
       try {
         const profile = profileRoom(thread.comments);
-        const length = capLength(targetLength(profile), pressure.lengthCeiling);
+        const length = capLength(targetLength(profile), Math.min(pressure.lengthCeiling || WARMUP_MAX_WORDS, WARMUP_MAX_WORDS));
         const gap = parseGapAnalysis(await ask({ ...buildGapPrompt(thread, profile), temperature: 0.2, maxTokens: 600 }));
         const gapOk = !!gap && shouldProceed(gap);
         if (!gapOk && !settings.relax.ignoreGap) {

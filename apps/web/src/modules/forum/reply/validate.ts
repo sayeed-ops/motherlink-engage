@@ -107,6 +107,12 @@ const ASSISTANT_TELLS: [RegExp, string][] = [
   [/\ba testament to\b/i, 'not a phrase anyone says'],
   [/\bi'?d be happy to\b/i, 'offers a service'],
   [/\bhere (are|is) (some|a few) (tips|things|ways|options)\b/i, 'announces a list'],
+  // The contrast shape (2026-12-24): "X, not Y" / "isn't X, it's Y" / "explains A
+  // but not B" — the most recognisable AI habit in the warm-up comments.
+  [/[a-z'’]\s*,\s*not\s+(just\s+)?(a|an|the|his|her|their|my|every|form|quality|psychology|[a-z]+(ing|ion|ness|ity|ism))\b/i, 'the "X, not Y" contrast'],
+  [/\b(isn'?t|wasn'?t|is not|was not|aren'?t)\s+(about\s+)?[^.,;?!]{1,40}[,;]\s*(it'?s|it is|it was|that'?s|they'?re)\b/i, 'the "not X, it\'s Y" contrast'],
+  [/\bexplains?\b[^.?!]{1,60}\bbut not\b/i, 'the "explains A but not B" contrast'],
+  [/\bthe (real|useful|actual|only|bigger) (issue|problem|question|point|version|story|thing) (here )?is\b/i, 'analyst framing'],
 ];
 
 const META_TELLS: [RegExp, string][] = [

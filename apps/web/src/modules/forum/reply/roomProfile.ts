@@ -220,6 +220,13 @@ export function capLength(
   return { min, max, target: Math.max(min, Math.min(band.target, max)) };
 }
 
+/**
+ * Warm-up comments are capped whatever the room writes (2026-12-24). A young
+ * account posting 30-word analysis in an essay room reads as a writer, not a
+ * fan; the replies that worked ran 5–24 words. Brand replies do not use this.
+ */
+export const WARMUP_MAX_WORDS = 20;
+
 /** Is this profile worth trusting? Below MIN_SAMPLE it describes a person. */
 export function isConfident(profile: RoomProfile): boolean {
   return profile.sampleSize >= MIN_SAMPLE;

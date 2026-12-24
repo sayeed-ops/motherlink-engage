@@ -79,7 +79,7 @@ export const GAP_SCHEMA = {
   posterWant: `one of: ${POSTER_WANTS.join(' | ')}`,
   delivered: 'one sentence on what the thread has already given them',
   gapState: `one of: ${GAP_STATES.join(' | ')}`,
-  angle: 'one sentence: what to say, or how to say the existing point better. Empty string when gapState is none.',
+  angle: 'one sentence: the honest reaction, small personal moment or quick joke a fan here would add — reacting to the post or to one top comment. Never a correction, a fuller version, or a better-phrased version of what is already there. Empty string when gapState is none.',
   targetCommentId: 'the comment id being improved on, or null',
   confidence: 'number 0-1',
 } as const;
@@ -107,7 +107,9 @@ COMFORT AND VENT DO NOT WANT ADVICE. If someone is describing something painful 
 
 CHOOSE 'none' FREELY. Most threads do not need another comment. A system that always finds something to say posts filler, and filler is what gets an account noticed. 'none' is the expected answer, not a failure.
 
-Never suggest a style, a tone, or a length. Do not propose jokes, empathy or explanations as formats. Describe only what is missing.
+THE ANGLE IS A REACTION, NOT A CORRECTION. Real people in a thread react: they agree and add their own bit, share a quick moment of their own, or make a joke. They do not complete, refine or fix the thread. Even when the state is said-badly, buried or partial, the angle is what this person would say back, not an improved version of the point.
+
+Never frame the angle as "X, not Y", "X explains A but not B", "the real issue is", or "the useful version is". Never suggest a length.
 
 Output STRICT JSON matching the schema in the user message. No prose, no markdown.`;
 

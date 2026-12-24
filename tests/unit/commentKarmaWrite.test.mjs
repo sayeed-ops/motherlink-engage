@@ -58,12 +58,15 @@ const persona = {
 
 // --- the prompt copies, and never chooses -----------------------------------
 
-test('the generation prompt never asks for a style, a tone or a length', () => {
+test('the generation prompt sets a casual reacting voice, bans the contrast shape, and never lets the model pick a length', () => {
   const { system, user } = buildGenerationPrompt(THREAD, PROFILE, GAP, persona, targetLength(PROFILE));
   const both = `${system}\n${user}`.toLowerCase();
   // The same rule gaps.ts is held to, one layer later and easier to break here,
   // because this is the prompt that actually writes prose.
-  assert.ok(!/\b(funny|humorous|witty|empathetic|professional|friendly|conversational tone|choose a tone|pick a tone|what tone)\b/.test(both), both.match(/\b(funny|humorous|witty|empathetic|professional|friendly)\b/)?.[0]);
+  // 2026-12-24: the voice is now set on purpose — a fan reacting, not a writer.
+  assert.match(system, /a fan typing on their phone, not a writer/i);
+  assert.match(system, /never the contrast shape/i);
+  assert.ok(!/\b(professional|empathetic|choose a tone|pick a tone|what tone)\b/.test(both));
   assert.ok(!/decide how long|choose a length|as long as you (like|want)/.test(both));
 });
 
@@ -94,7 +97,7 @@ test('the gap, and the comment being improved on, reach the prompt', () => {
     persona,
     targetLength(PROFILE),
   );
-  assert.match(user, /THE GAP TO FILL: the actual cost/);
+  assert.match(user, /THE ANGLE \(what you are reacting with\): the actual cost/);
   assert.match(user, /a rambling hedged half-answer/);
   // Saying it better is not the same as announcing a correction.
   assert.match(user, /do not mention that it was said/i);

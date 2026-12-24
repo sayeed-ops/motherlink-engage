@@ -17,7 +17,7 @@ import { seenThreadIds } from '@/modules/forum/reply/drafts';
 import { toDraftThread, type ScanOutcome } from '@/modules/forum/reply/pipeline';
 import { paceWindow, rankDiscovered, screenDiscovered } from '@/modules/forum/reader/discovery';
 import { judgeCandidate } from '@/modules/forum/reply/select';
-import { profileRoom, targetLength, capLength } from '@/modules/forum/reply/roomProfile';
+import { profileRoom, targetLength, capLength, WARMUP_MAX_WORDS } from '@/modules/forum/reply/roomProfile';
 import { botTellPressure } from '@/modules/forum/reply/botTell';
 import { buildGapPrompt, parseGapAnalysis, shouldProceed, type GapAnalysis } from '@/modules/forum/reply/gaps';
 import { buildGenerationPrompt, parseCandidates } from '@/modules/forum/reply/generate';
@@ -268,7 +268,7 @@ export async function runAutopilotComment(
       if (elapsed() > WRITE_UNTIL_MS) continue; // out of time: leave the pick enough room
       try {
         const profile = profileRoom(thread.comments);
-        const length = capLength(targetLength(profile), pressure.lengthCeiling);
+        const length = capLength(targetLength(profile), Math.min(pressure.lengthCeiling || WARMUP_MAX_WORDS, WARMUP_MAX_WORDS));
         const gap = parseGapAnalysis(await ask({ ...buildGapPrompt(thread, profile), temperature: 0.2, maxTokens: 600 }));
         const gapRefused = !gap || !shouldProceed(gap);
         if (gapRefused && !settings.relax.ignoreGap) continue;
