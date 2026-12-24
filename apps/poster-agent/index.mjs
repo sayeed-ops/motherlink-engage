@@ -712,6 +712,10 @@ async function postViaNewReddit({ wsEndpoint, job, allow = null, jc }) {
       subreddit: job.subreddit,
       expectedUsername: job.expectedUsername,
       body: job.body,
+      // Set on a REPLY (the autopilot's reply mode): post_comment opens this
+      // comment's own Reply box instead of the thread's comment box.
+      parentCommentId: job.parentCommentId || '',
+      parentAuthor: job.parentAuthor || '',
       // For find_target's title search — the fallback before a direct visit.
       postTitle: job.postTitle || '',
       // A GETTER, not a value: comment-new.mjs reads ctx.dryRun at the moment of

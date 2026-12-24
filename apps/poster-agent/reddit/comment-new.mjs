@@ -26,6 +26,8 @@ import {
   deepActiveElement,
   clearEditor,
   HumanCheckError,
+  humanScroll,
+  humanScrollToElement,
 } from './helpers.mjs';
 import { firstDifference, guardedInsert, guardedType, restoreOtherFields, sameText, snapshotOtherFields, TypingAborted } from '../typing.mjs';
 
@@ -262,7 +264,13 @@ async function openComposerAndType(page, body, log) {
     }
   }
   if (!editor) throw new Error('ABORT: the comment box never expanded into the rich editor.');
+  return typeIntoEditor(page, editor, body, log);
+}
 
+// Steps 2–4, shared by the thread's comment box and a comment's Reply box: put
+// the caret in the editor, type word by word with the caret checked, verify the
+// text letter for letter.
+async function typeIntoEditor(page, editor, body, log) {
   // 2. Clicking the collapsed box normally leaves the caret in the Lexical div
   //    already; if not, click the editor itself, then fall back to .focus().
   let ok = await focusInBox(page);
@@ -399,10 +407,10 @@ async function findSubmitButton(page) {
   return el;
 }
 
-async function submitAndConfirm(page, expectedUsername, log) {
+async function submitAndConfirm(page, expectedUsername, log, findButton = findSubmitButton) {
   const watcher = watchForCommentResponse(page);
   try {
-    const btn = await findSubmitButton(page);
+    const btn = await findButton(page);
     if (!btn) throw new Error('ABORT: could not find the new-reddit submit button ("Comment").');
     log('submitting…');
     await sleep(rand(300, 900));
@@ -435,6 +443,120 @@ async function submitAndConfirm(page, expectedUsername, log) {
   }
 }
 
+// --- reply to one comment -------------------------------------------------
+// The autopilot's reply mode (server/autopilotReply.ts): the job names one
+// comment (job.parentCommentId, bare id), and the reply goes in THAT comment's
+// own Reply box.
+//
+// Shreddit renders each comment as <shreddit-comment thingid="t1_<id>"> with its
+// action row (Reply, Share, …) as a child; clicking Reply opens a
+// shreddit-composer inside the same comment. NOT YET VALIDATED LIVE — every
+// query below is scoped to that one comment and refuses rather than guesses:
+// no comment found, no Reply button, no editor inside that comment → nothing is
+// typed. Record what worked in docs/REDDIT-DOM.md after the first live run.
+
+const REPLY_EDITOR = [
+  'shreddit-composer div[slot="rte"][contenteditable="true"]',
+  'shreddit-composer [contenteditable="true"][data-lexical-editor="true"]',
+  'shreddit-composer [contenteditable="true"]',
+  '[contenteditable="true"][data-lexical-editor="true"]',
+];
+
+/** The <shreddit-comment> for this id, scrolling down a little at a time to
+ *  load it if needed. Null when it never shows. */
+async function findCommentHost(page, commentId, log) {
+  const sel = `shreddit-comment[thingid="t1_${commentId}"]`;
+  for (let i = 0; i < 8; i++) {
+    const h = await page.$(sel).catch(() => null);
+    if (h) return h;
+    await humanScroll(page, { steps: rand(2, 4), distance: [250, 500] }).catch(() => {});
+    await sleep(rand(600, 1400));
+  }
+  log(`reply: comment t1_${commentId} never appeared on the page.`);
+  return null;
+}
+
+/** A visible element inside THIS comment (light DOM and shadow roots), never
+ *  inside one of its child comments. `match`: a predicate source run in the page. */
+async function findInComment(host, kind) {
+  const handle = await host.evaluateHandle((root, what) => {
+    const isVisible = (el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 4 || r.height <= 4) return false;
+      const cs = getComputedStyle(el);
+      return cs.visibility !== 'hidden' && cs.display !== 'none';
+    };
+    const out = [];
+    const walk = (node) => {
+      for (const el of node.querySelectorAll('*')) {
+        // A nested comment is someone else's: never look inside it.
+        if (el !== root && el.tagName && el.tagName.toLowerCase() === 'shreddit-comment') continue;
+        out.push(el);
+        if (el.shadowRoot) walk(el.shadowRoot);
+      }
+    };
+    walk(root);
+    if (root.shadowRoot) walk(root.shadowRoot);
+    const inNested = (el) => {
+      for (let n = el.parentElement || (el.getRootNode && el.getRootNode().host); n && n !== root; n = n.parentElement || (n.getRootNode && n.getRootNode().host)) {
+        if (n.tagName && n.tagName.toLowerCase() === 'shreddit-comment') return true;
+      }
+      return false;
+    };
+    const ok = out.filter((el) => isVisible(el) && !inNested(el));
+    if (what === 'reply-button') {
+      return (
+        ok.find((el) => el.tagName === 'BUTTON' && /^reply$/i.test((el.textContent || '').trim())) ||
+        ok.find((el) => el.tagName === 'BUTTON' && /reply/i.test(el.getAttribute('aria-label') || '')) ||
+        null
+      );
+    }
+    if (what === 'editor') {
+      return ok.find((el) => el.getAttribute && el.getAttribute('contenteditable') === 'true') || null;
+    }
+    if (what === 'submit') {
+      return (
+        ok.find((el) => el.tagName === 'BUTTON' && !el.disabled && el.getAttribute('type') === 'submit') ||
+        ok.find((el) => el.tagName === 'BUTTON' && !el.disabled && /^(reply|comment)$/i.test((el.textContent || '').trim())) ||
+        null
+      );
+    }
+    return null;
+  }, kind);
+  const el = handle.asElement();
+  if (!el) {
+    await handle.dispose().catch(() => {});
+    return null;
+  }
+  return el;
+}
+
+async function openReplyBoxAndType(page, commentId, body, log) {
+  await page.bringToFront().catch(() => {});
+  if (await ageGateOpen(page)) throw new Error(AGE_GATE_SKIP);
+  const host = await findCommentHost(page, commentId, log);
+  if (!host) throw new Error('ABORT: the comment to reply to is not on the page (deleted, collapsed or too far down) — nothing typed.');
+  await humanScrollToElement(page, host).catch(() => {});
+  await sleep(rand(1200, 3000)); // read it
+
+  let editor = await findInComment(host, 'editor');
+  for (let i = 0; i < 3 && !editor; i++) {
+    const btn = await findInComment(host, 'reply-button');
+    if (!btn) throw new Error('ABORT: no Reply button on that comment — nothing typed.');
+    const c = await humanClickHandle(page, btn);
+    log(c.ok ? `reply: clicked Reply at (${Math.round(c.x)},${Math.round(c.y)}), hit=${c.hit}` : `reply: Reply button had no usable rect on try ${i}.`);
+    for (let w = 0; w < 12 && !editor; w++) {
+      await sleep(500);
+      editor = await findInComment(host, 'editor');
+    }
+  }
+  if (!editor) throw new Error('ABORT: the Reply box never opened under that comment — nothing typed.');
+  log('reply: the Reply box is open under the comment.');
+  const typed = await typeIntoEditor(page, editor, body, log);
+  typed.host = host;
+  return typed;
+}
+
 // --- the primitive -------------------------------------------------------
 export async function typeAndSubmitComment(page, step, ctx) {
   const body = (step && step.params && step.params.body) || ctx.body;
@@ -445,8 +567,10 @@ export async function typeAndSubmitComment(page, step, ctx) {
   await verifyLoggedInUser(page, ctx.expectedUsername, ctx.log, ctx.dryRun);
 
   // The browse/read theater runs ahead of this as its own plan steps; by here we
-  // are already on the thread.
-  const { landed, exact, editor } = await openComposerAndType(page, body, ctx.log);
+  // are already on the thread. A reply goes in the named comment's own box.
+  const replyTo = String(ctx.parentCommentId || '').replace(/^t1_/i, '');
+  if (replyTo) ctx.log(`reply: answering u/${ctx.parentAuthor || '?'} (comment ${replyTo}).`);
+  const { landed, exact, editor, host } = replyTo ? await openReplyBoxAndType(page, replyTo, body, ctx.log) : await openComposerAndType(page, body, ctx.log);
 
   if (ctx.dryRun) {
     ctx.log(`DRY_RUN: composer holds ${landed} chars on new reddit (${exact ? 'exact' : 'MISMATCH'}) — NOT submitting.`);
@@ -475,6 +599,17 @@ export async function typeAndSubmitComment(page, step, ctx) {
     throw new Error('ABORT: the comment changed in the box just before submitting — refusing to submit.');
   }
 
-  const permalink = await submitAndConfirm(page, ctx.expectedUsername, ctx.log);
+  const permalink = await submitAndConfirm(
+    page,
+    ctx.expectedUsername,
+    ctx.log,
+    host
+      ? async () => {
+          const b = await findInComment(host, 'submit');
+          if (!b) throw new Error('ABORT: no submit button in the Reply box — nothing was submitted.');
+          return b;
+        }
+      : undefined,
+  );
   return { ok: true, dryRun: false, permalink, landed, exact };
 }
