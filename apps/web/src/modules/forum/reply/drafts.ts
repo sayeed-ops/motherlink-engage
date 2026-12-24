@@ -102,6 +102,10 @@ export interface DraftThread {
    *  video or link post. ABSENT on records filed before 2026-10-16, which saved
    *  only the title. */
   body?: string;
+  /** Set when the comment is a REPLY to one comment in the thread rather than a
+   *  top-level comment (the autopilot's reply mode, server/autopilotReply.ts).
+   *  The agent opens that comment's own Reply box. Absent on every other record. */
+  replyTo?: { commentId: string; author: string; body: string; bestRank: number | null; createdAtMs: number };
   /** When the snapshot was taken. Everything below was true at this moment and
    *  is decreasingly true afterwards. */
   fetchedAtMs: number;

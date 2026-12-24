@@ -40,9 +40,12 @@ export function commentPairs(
    *  are scanned: an account that comments in a community it never joined is
    *  the pattern this is here to stop. Omit to scan every tagged community. */
   joined?: readonly string[],
+  /** Which tag decides it: 'comment' (top-level comments, the default) or
+   *  'reply' (the autopilot's replies to a top comment). */
+  role: 'comment' | 'reply' = 'comment',
 ): CommunityKeywords[] {
   const byCommunity = keywordsByCommunity(communities);
-  const tagged = communitiesForRole(communities, 'comment');
+  const tagged = communitiesForRole(communities, role);
   const allowed = joined ? tagged.filter((s) => joined.includes(s)) : tagged;
   return allowed.map((subreddit) => ({
     subreddit,

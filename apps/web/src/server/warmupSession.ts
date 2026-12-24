@@ -78,7 +78,11 @@ function usableCommunities(account: Record<string, unknown>) {
  *  only the priority ones while any are left (see preferPriority). */
 export function joinTargetsOf(account: Record<string, unknown>, priority: string[] = [], exclude: Set<string> = new Set()): string[] {
   const followed = new Set([...joinedCommunities(account), ...exclude]);
-  return preferPriority(communitiesForRole(usableCommunities(account), 'follow').filter((s) => !followed.has(s)), priority);
+  // Reply communities are joined like Follow ones: the autopilot only ever
+  // replies in a community the account has already joined.
+  const usable = usableCommunities(account);
+  const targets = [...new Set([...communitiesForRole(usable, 'follow'), ...communitiesForRole(usable, 'reply')])];
+  return preferPriority(targets.filter((s) => !followed.has(s)), priority);
 }
 
 export async function queueWarmupSession(

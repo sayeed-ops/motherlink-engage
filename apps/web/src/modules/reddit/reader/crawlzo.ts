@@ -190,6 +190,7 @@ function toComment(c: any): ThreadComment {
     // only `replies.length` would make a 200-reply argument look like a quiet
     // thread, which is exactly backwards for the temperature check.
     replyCount: (Array.isArray(c.replies) ? c.replies.length : 0) + Number(c.more_reply_count ?? 0),
+    isModerator: !!c.stickied || (typeof c.distinguished === 'string' && c.distinguished !== ''),
   };
 }
 
@@ -237,7 +238,9 @@ export function createCrawlzoReader(): ForumReader {
       const comments: ThreadComment[] = (Array.isArray(raw.comments) ? raw.comments : [])
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         .filter((c: any) => c && typeof c.body === 'string' && c.body !== '[deleted]' && c.body !== '[removed]')
-        .map(toComment)
+        // The position in the order Crawlzo returned — Reddit's Best ('confidence')
+        // sort, asked for above — kept before the re-sort by score.
+        .map((c: unknown, i: number) => ({ ...toComment(c), bestRank: i + 1 }))
         .sort((a: ThreadComment, b: ThreadComment) => b.score - a.score);
 
       return { post: toPost(raw), comments, fetchedAtMs: Date.now() };

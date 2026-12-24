@@ -76,6 +76,14 @@ export interface ThreadComment {
   isOp: boolean;
   /** Direct replies. A comment with replies is a conversation, not a drive-by. */
   replyCount: number;
+  /** 1-based position in Reddit's own Best order, as the reader received it.
+   *  The list below is re-sorted by score, and early in a big thread every score
+   *  reads 1 — this is the order a person opening the thread actually sees,
+   *  which is what the autopilot's reply targeting goes by. Absent when the
+   *  reader cannot say. */
+  bestRank?: number;
+  /** Pinned or marked by a moderator (or a bot posting as one). */
+  isModerator?: boolean;
 }
 
 /** A post plus the room around it, captured at one moment.

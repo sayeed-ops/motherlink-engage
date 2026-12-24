@@ -35,14 +35,15 @@
 /** What a community is used for. Roles are additive — a subreddit the account
  *  will eventually post in is usually also one it browses, follows and comments
  *  in, and that progression is the point. */
-export type WarmupCommunityRole = 'browse' | 'follow' | 'comment' | 'post';
+export type WarmupCommunityRole = 'browse' | 'follow' | 'comment' | 'reply' | 'post';
 
-export const COMMUNITY_ROLES: readonly WarmupCommunityRole[] = ['browse', 'follow', 'comment', 'post'];
+export const COMMUNITY_ROLES: readonly WarmupCommunityRole[] = ['browse', 'follow', 'comment', 'reply', 'post'];
 
 export const COMMUNITY_ROLE_LABEL: Record<WarmupCommunityRole, string> = {
   browse: 'Browse',
   follow: 'Follow',
   comment: 'Comment',
+  reply: 'Reply',
   post: 'Post',
 };
 
@@ -50,6 +51,7 @@ export const COMMUNITY_ROLE_HELP: Record<WarmupCommunityRole, string> = {
   browse: 'The walk may open this community and scroll it.',
   follow: 'The account may join this community during a session.',
   comment: 'Karma-building comments may be placed here.',
+  reply: 'With Replies on (Autopilot tab), the autopilot may answer a top comment here — only once the account has joined it, and it joins it like a Follow community.',
   post: 'Submissions may eventually be made here.',
 };
 

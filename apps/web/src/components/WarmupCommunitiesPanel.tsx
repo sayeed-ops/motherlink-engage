@@ -224,7 +224,14 @@ export default function WarmupCommunitiesPanel({
               ...r,
               // Rebuilt through COMMUNITY_ROLES so order stays canonical however
               // roles were toggled on and off.
-              roles: COMMUNITY_ROLES.filter((x) => (x === role ? !r.roles.includes(role) : r.roles.includes(x))),
+              // Turning Reply on also turns on Browse and Follow: the autopilot
+              // only replies where the account has joined, and joins come from
+              // the walk.
+              roles: COMMUNITY_ROLES.filter((x) =>
+                x === role
+                  ? !r.roles.includes(role)
+                  : r.roles.includes(x) || (role === 'reply' && !r.roles.includes('reply') && (x === 'browse' || x === 'follow')),
+              ),
             },
       ),
     );
