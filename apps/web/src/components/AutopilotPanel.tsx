@@ -43,6 +43,10 @@ interface View {
   comments: boolean;
   /** Settings → Autopilot's switch for every account. */
   commentsGlobal: boolean;
+  /** Replies to a top comment for this account (off by default). Absent from an older server. */
+  replies?: boolean;
+  /** Joined communities tagged Reply. */
+  replyCommunities?: string[];
   /** Bot self-check for this account (off by default). Absent from an older server. */
   botCheck?: boolean;
   timezone: string;
@@ -193,6 +197,14 @@ export default function AutopilotPanel({ accountId, canManage, label = 'This acc
               <label
                 className="row small"
                 style={{ gap: 8, cursor: 'pointer' }}
+                title="Let the autopilot reply to one of the first, top comments in a fast thread — only in communities tagged Reply on the Communities tab, and only once the account has joined them. Off by default."
+              >
+                <input type="checkbox" checked={view.replies === true} disabled={busy} onChange={(e) => send({ replies: e.target.checked })} />
+                Replies {view.replies ? 'on' : 'off'}
+              </label>
+              <label
+                className="row small"
+                style={{ gap: 8, cursor: 'pointer' }}
                 title="Each warm-up session and comment from this account also runs a bot test (deviceandbrowserinfo.com) in a separate tab, with the same mouse and typing as on Reddit. The verdict shows in Activity → Details. Adds a minute or two per job."
               >
                 <input type="checkbox" checked={view.botCheck === true} disabled={busy} onChange={(e) => send({ botCheck: e.target.checked })} />
@@ -209,6 +221,13 @@ export default function AutopilotPanel({ accountId, canManage, label = 'This acc
         </div>
 
         {view.enabled && view.paused && <p className="text-warning small">Paused: {view.paused}</p>}
+        {view.replies && (
+          <p className="text-dim small" style={{ margin: '6px 0 0' }}>
+            {view.replyCommunities?.length
+              ? `Replies go only to ${view.replyCommunities.map((n) => `r/${n}`).join(', ')} (joined, tagged Reply).`
+              : 'Replies are on, but no joined community is tagged Reply yet. Tag some on the Communities tab; the autopilot joins them first, then replies there.'}
+          </p>
+        )}
         {view.comments && !view.commentsGlobal && (
           <p className="text-dim small" style={{ margin: '6px 0 0' }}>
             Comments are on for this account, but switched off for every account on <Link href="/settings/autopilot">Settings → Autopilot</Link>, so none are planned.
@@ -253,6 +272,20 @@ export default function AutopilotPanel({ accountId, canManage, label = 'This acc
                 title="Add a comment due now to today's plan. The next check (within about 5 minutes) finds threads, writes and posts the best one, with every usual rail."
               >
                 Run a comment now
+              </button>
+            )}
+            {view.enabled && view.replies && (
+              <button
+                className="btn btn-ghost btn-sm"
+                disabled={busy || !(view.replyCommunities?.length)}
+                onClick={() => send({ runReply: true })}
+                title={
+                  view.replyCommunities?.length
+                    ? 'Add a reply due now to today’s plan. The next check (within about 5 minutes) finds a fast thread, writes a reply to one of its first comments and posts it, with every usual rail.'
+                    : 'No joined community is tagged Reply yet.'
+                }
+              >
+                Run a reply now
               </button>
             )}
           </div>

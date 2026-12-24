@@ -1,7 +1,16 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-22 · everything below is **in production** (main = this note's commit after today's ship). The 22 Dec agent change and the 20 Dec agent changes need UPDATE.bat on the server._
+_Last updated 2026-12-24 · everything below is **in production** (main = this note's commit after today's ship). The 24 Dec and 22 Dec agent changes, and the 20 Dec ones, need UPDATE.bat on the server._
 
+
+## The autopilot can reply to a top comment (new — 24 Dec, Engage + agent)
+- Accounts that earn a lot of karma mostly reply to one of the first comments on a busy post, with one short line that adds to it. The autopilot can now do the same.
+- It is **off for every account** until switched on. On an account's Autopilot tab there is a new **Replies** switch, and a **Run a reply now** button to try one.
+- Replies only go to communities you tag **Reply** on the Communities tab, and only once the account has joined them. Tagging Reply also tags Browse and Follow, so the account joins first.
+- It picks posts 8–45 minutes old that are filling up fast, and answers one of the first comments Reddit shows. It never answers the post's author or one of our own accounts.
+- It writes one plain sentence that builds on the comment, and skips politics, religion, tragedy and anything mean.
+- Every usual rule still applies: karma holds, the account's rhythm, and never two of our accounts in one thread.
+- Not yet tried on live Reddit. The first test is on Wasim 3.
 
 ## Account categories (new — 22 Dec, Engage)
 - On the Accounts page you can create your own categories (name and colour), put many accounts into one at once, and filter the list by one or more categories — or show the accounts with no category.

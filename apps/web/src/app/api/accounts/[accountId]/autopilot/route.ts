@@ -5,11 +5,13 @@ import { adminDb } from '@/server/admin';
 import { FieldValue } from 'firebase-admin/firestore';
 import { accountExists, getAccount } from '@/server/accounts';
 import { addCommentSlotNow, cancelPlannedSessions, getAutopilotSettings, pauseReason, planAccount, setAccountAutopilot, timezoneOf } from '@/server/autopilot';
+import { replyPairsOf } from '@/server/autopilotReply';
+import { heldSubreddits } from '@/server/commentHolds';
 import { writeActivityLog } from '@/server/activityLog';
 import { isTimezone, stageFor } from '@/modules/reddit/autopilot';
 import { warmupDayFor } from '@/modules/reddit/warmupWalk';
 
-// POST /api/accounts/[accountId]/autopilot  { enabled?, comments?, botCheck?, timezone?, replan?, runComment? }
+// POST /api/accounts/[accountId]/autopilot  { enabled?, comments?, replies?, botCheck?, timezone?, replan?, runComment?, runReply? }
 //
 // Switch the account's warm-up autopilot on or off, set its time zone, or plan
 // the rest of today again. Switching on plans what is left of today straight
@@ -27,7 +29,7 @@ export const GET = withAuth<Ctx>(async (_req: Request, caller: Caller, ctx: Ctx)
   const account = await getAccount(accountId);
   if (!account) return badRequest('No such account.');
   const settings = await getAutopilotSettings();
-  const ap = (account.autopilot ?? {}) as { enabled?: boolean; commentsOff?: boolean; timezone?: string; lastPlan?: { sessions?: { jobId?: string }[] } };
+  const ap = (account.autopilot ?? {}) as { enabled?: boolean; commentsOff?: boolean; replies?: boolean; timezone?: string; lastPlan?: { sessions?: { jobId?: string }[] } };
   const startedAtMs = (account.warmupStartedAt as { toMillis?: () => number } | undefined)?.toMillis?.() ?? 0;
   const day = startedAtMs ? warmupDayFor(startedAtMs, Date.now()) : 0;
   const ids = (ap.lastPlan?.sessions ?? []).map((s) => s.jobId).filter((x): x is string => !!x);
@@ -37,6 +39,9 @@ export const GET = withAuth<Ctx>(async (_req: Request, caller: Caller, ctx: Ctx)
   return NextResponse.json({
     enabled: ap.enabled === true,
     comments: ap.commentsOff !== true,
+    replies: ap.replies === true,
+    // Joined communities tagged Reply — where a reply may go.
+    replyCommunities: replyPairsOf(account as Record<string, unknown>, await heldSubreddits(account as Record<string, unknown>)).map((p) => p.subreddit),
     commentsGlobal: settings.commentsEnabled,
     botCheck: (account.botCheck as { enabled?: boolean } | undefined)?.enabled === true,
     timezone: timezoneOf(account, settings),
@@ -56,7 +61,7 @@ export const POST = withAuth<Ctx>(async (req: Request, caller: Caller, ctx: Ctx)
   requireGlobalPermission(caller, 'accounts.manage');
   const { accountId } = await ctx.params;
   if (!(await accountExists(accountId))) return badRequest('No such account.');
-  const body = await jsonBody<{ enabled?: unknown; comments?: unknown; botCheck?: unknown; timezone?: unknown; replan?: unknown; runComment?: unknown }>(req);
+  const body = await jsonBody<{ enabled?: unknown; comments?: unknown; replies?: unknown; botCheck?: unknown; timezone?: unknown; replan?: unknown; runComment?: unknown; runReply?: unknown }>(req);
 
   // Bot self-check on or off for this account (apps/poster-agent/botcheck.mjs).
   // Off by default. On: each warm-up session and karma comment also runs the
@@ -87,6 +92,33 @@ export const POST = withAuth<Ctx>(async (req: Request, caller: Caller, ctx: Ctx)
     return NextResponse.json({
       ok: true,
       result: { outcome: 'planned', detail: 'A comment is due now. The next check, within about 5 minutes, runs it; this table updates by itself.' },
+    });
+  }
+
+  // "Run a reply now": like runComment, but the slot replies to a top comment.
+  if (body.runReply === true) {
+    const refused = await addCommentSlotNow(accountId, await getAutopilotSettings(), Date.now(), 'reply');
+    if (refused) return badRequest(refused);
+    await writeActivityLog({ caller, action: 'warmup.autopilot_reply_now', targetType: 'account', targetId: accountId, targetName: accountId, metadata: {} });
+    return NextResponse.json({
+      ok: true,
+      result: { outcome: 'planned', detail: 'A reply is due now. The next check, within about 5 minutes, runs it; this table updates by itself.' },
+    });
+  }
+
+  // This account's replies on or off. Off by default; on lets a comment slot
+  // reply to a top comment in a joined Reply community instead.
+  if (typeof body.replies === 'boolean') {
+    await setAccountAutopilot(accountId, { replies: body.replies });
+    await writeActivityLog({ caller, action: body.replies ? 'warmup.autopilot_replies_on' : 'warmup.autopilot_replies_off', targetType: 'account', targetId: accountId, targetName: accountId, metadata: {} });
+    return NextResponse.json({
+      ok: true,
+      result: {
+        outcome: 'saved',
+        detail: body.replies
+          ? 'Replies on for this account: from the next plan, a comment slot may reply to a top comment in a joined Reply community. To try one now, use “Run a reply now”.'
+          : 'Replies off for this account.',
+      },
     });
   }
 

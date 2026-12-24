@@ -4,6 +4,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './admin';
 import { joinTargetsOf, queueWarmupSession, recentSessionLengths } from './warmupSession';
 import { runAutopilotComment } from './autopilotComment';
+import { replyPairsOf, runAutopilotReply } from './autopilotReply';
 import { commentPairs } from '@/modules/reddit/commentKarma/pairs';
 import { joinedCommunities } from '@/modules/reddit/joined';
 import { normalizeCommunityList, normalizeKeywordList } from '@/modules/reddit/subreddits';
@@ -54,6 +55,9 @@ interface AccountAutopilot {
   enabled?: boolean;
   /** Comments switched off for this account only (sessions still run). */
   commentsOff?: boolean;
+  /** Replies to a top comment, in joined Reply communities (server/autopilotReply.ts).
+   *  OFF unless switched on for the account. */
+  replies?: boolean;
   timezone?: string;
   lastPlannedDate?: string;
 }
@@ -61,6 +65,9 @@ interface AccountAutopilot {
 /** This account's own comment switch (the Autopilot tab). Off overrides the
  *  global Settings → Autopilot switch; on just follows it. */
 export const commentsOffFor = (account: Record<string, unknown>): boolean => readAutopilot(account).commentsOff === true;
+
+/** This account's reply switch (the Autopilot tab). Off unless switched on. */
+export const repliesOnFor = (account: Record<string, unknown>): boolean => readAutopilot(account).replies === true;
 
 function readAutopilot(account: Record<string, unknown>): AccountAutopilot {
   const a = account.autopilot;
@@ -102,7 +109,7 @@ export async function cancelPlannedSessions(accountId: string): Promise<number> 
 
 export async function setAccountAutopilot(
   accountId: string,
-  change: { enabled?: boolean; comments?: boolean; timezone?: string | null },
+  change: { enabled?: boolean; comments?: boolean; replies?: boolean; timezone?: string | null },
 ): Promise<void> {
   const patch: Record<string, unknown> = { updatedAt: FieldValue.serverTimestamp() };
   if (typeof change.enabled === 'boolean') {
@@ -118,6 +125,7 @@ export async function setAccountAutopilot(
     patch['autopilot.commentsOff'] = !change.comments;
     if (!change.comments) await cancelPlannedCommentSlots(accountId, 'Comments switched off for this account.');
   }
+  if (typeof change.replies === 'boolean') patch['autopilot.replies'] = change.replies;
   if (change.timezone !== undefined) patch['autopilot.timezone'] = change.timezone && isTimezone(change.timezone) ? change.timezone : FieldValue.delete();
   await adminDb().collection('accounts').doc(accountId).update(patch);
 }
@@ -175,7 +183,7 @@ export async function planAccount(
     nowMs,
     warmupDay: warmupDayFor(startedAtMs, nowMs),
     canFollow: joinTargetsOf(account).length > 0,
-    canComment: !commentsOffFor(account) && canCommentOn(account, await heldSubreddits(account)),
+    canComment: commentModes(account, await heldSubreddits(account)).length > 0,
     random: Math.random,
   });
 
@@ -240,12 +248,26 @@ function canCommentOn(account: Record<string, unknown>, held: Set<string>): bool
   return commentPairs(normalizeCommunityList(account.warmupCommunities).filter((c) => !notForComment.has(c.name) && !held.has(c.name)), normalizeKeywordList(account.warmupKeywords), joinedCommunities(account)).length > 0;
 }
 
+/**
+ * What a comment slot may do for this account: a top-level comment (Comments on,
+ * a joined Comment community) and/or a reply to a top comment (Replies on, a
+ * joined Reply community). Empty: no comment slots are planned.
+ */
+export function commentModes(account: Record<string, unknown>, held: Set<string>): ('comment' | 'reply')[] {
+  const modes: ('comment' | 'reply')[] = [];
+  if (!commentsOffFor(account) && canCommentOn(account, held)) modes.push('comment');
+  if (repliesOnFor(account) && replyPairsOf(account, held).length > 0) modes.push('reply');
+  return modes;
+}
+
 // ---- Running the day's comment slots ----
 
 export interface CommentSlot {
   atMs: number;
   /** planned → running → queued | nothing | refused | error | cancelled | missed */
   status: string;
+  /** Set when started by hand as one or the other; otherwise chosen when it runs. */
+  mode?: 'comment' | 'reply';
   detail?: string;
   draftId?: string;
   jobId?: string;
@@ -309,7 +331,7 @@ async function setSlot(accountId: string, atMs: number, patch: Partial<CommentSl
  * can test the flow or retry a failed slot without waiting for tomorrow.
  * Returns why it cannot, or ''.
  */
-export async function addCommentSlotNow(accountId: string, settings: AutopilotSettings, nowMs = Date.now()): Promise<string> {
+export async function addCommentSlotNow(accountId: string, settings: AutopilotSettings, nowMs = Date.now(), mode?: 'comment' | 'reply'): Promise<string> {
   if (!settings.commentsEnabled) return 'Autopilot comments are switched off in Settings → Autopilot.';
   const ref = adminDb().collection('accounts').doc(accountId);
   return adminDb().runTransaction(async (tx) => {
@@ -317,7 +339,9 @@ export async function addCommentSlotNow(accountId: string, settings: AutopilotSe
     const account = (snap.data() ?? {}) as Record<string, unknown>;
     const ap = account.autopilot as { enabled?: boolean; lastPlan?: { date?: string; timezone?: string; comments?: CommentSlot[] } } | undefined;
     if (ap?.enabled !== true) return 'Switch the autopilot on for this account first.';
-    if (commentsOffFor(account)) return 'Comments are switched off for this account. Turn them on first.';
+    if (mode === 'reply') {
+      if (!repliesOnFor(account)) return 'Replies are switched off for this account. Turn them on first.';
+    } else if (commentsOffFor(account)) return 'Comments are switched off for this account. Turn them on first.';
     const paused = pauseReason(account);
     if (paused) return paused;
     const plan = ap.lastPlan;
@@ -327,7 +351,9 @@ export async function addCommentSlotNow(accountId: string, settings: AutopilotSe
     if (comments.some((c) => c.status === 'running' || (c.status === 'planned' && c.atMs <= nowMs))) {
       return 'A comment is already due or running for this account. Give it a few minutes.';
     }
-    tx.update(ref, { 'autopilot.lastPlan.comments': [...comments, { atMs: nowMs, status: 'planned', detail: 'Started by hand.' }] });
+    tx.update(ref, {
+      'autopilot.lastPlan.comments': [...comments, { atMs: nowMs, status: 'planned', detail: mode === 'reply' ? 'Reply started by hand.' : 'Started by hand.', ...(mode ? { mode } : {}) }],
+    });
     return '';
   });
 }
@@ -360,7 +386,7 @@ export async function runDueComments(settings: AutopilotSettings, nowMs = Date.n
         await setSlot(d.id, slot.atMs, { status: 'cancelled', detail: 'Autopilot comments were switched off.' }, (c) => c.status === 'planned');
         continue;
       }
-      if (commentsOffFor(account)) {
+      if (commentsOffFor(account) && !repliesOnFor(account)) {
         await setSlot(d.id, slot.atMs, { status: 'cancelled', detail: 'Comments switched off for this account.' }, (c) => c.status === 'planned');
         continue;
       }
@@ -378,7 +404,12 @@ export async function runDueComments(settings: AutopilotSettings, nowMs = Date.n
       if (!(await setSlot(d.id, slot.atMs, { status: 'running', startedAt: nowMs }, (c) => c.status === 'planned'))) continue;
       scanned = true;
       try {
-        const run = await runAutopilotComment(d.id);
+        // A comment or a reply: either one the account can do, at random.
+        // A slot started by hand as one or the other keeps that mode.
+        const modes = commentModes(account, await heldSubreddits(account));
+        const handReply = slot.mode === 'reply' && repliesOnFor(account);
+        const mode = handReply ? 'reply' : slot.mode && modes.includes(slot.mode) ? slot.mode : modes.length ? modes[Math.floor(Math.random() * modes.length)] : 'comment';
+        const run = mode === 'reply' ? await runAutopilotReply(d.id) : await runAutopilotComment(d.id);
         const took = `${Math.round(run.stats.ms / 1000)}s, ${run.stats.crawlzoReads} reads, ${run.stats.aiCalls} AI calls`;
         const patch: Partial<CommentSlot> = {
           status: run.status,

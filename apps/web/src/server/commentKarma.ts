@@ -535,6 +535,11 @@ export async function enqueueApprovedComment(
     threadUrl: thread.threadUrl,
     postTitle: thread.title,
     body: draft.text,
+    // A reply to one comment (the autopilot's reply mode): the agent opens that
+    // comment's own Reply box instead of the thread's comment box.
+    ...(thread.replyTo?.commentId
+      ? { parentCommentId: thread.replyTo.commentId, parentAuthor: thread.replyTo.author, parentBody: thread.replyTo.body.slice(0, 300) }
+      : {}),
     approachPlan,
     firstVisitPlan: route.firstVisit,
     routeShape: route.shape,
