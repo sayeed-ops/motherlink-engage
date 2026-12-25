@@ -221,11 +221,19 @@ export function createSheets({ keyPath, serviceAccount, fetchImpl = fetch, timeo
       if (!(got?.values?.[0] ?? []).some((c) => String(c ?? '').trim())) {
         await call(`/${id}/values/${encodeURIComponent(head)}`, { method: 'PUT', query: { valueInputOption: 'RAW' }, body: { values: [VIEW_HEADERS] } });
       }
-      const [col, needle] = mention ? ['B', mention] : ['G', permalink];
-      if (!needle) return 0;
-      const column = await this.column(spreadsheetId, tabName, col);
-      const idx = column.findIndex((v) => v.trim() === String(needle).trim());
-      if (idx < 1) return 0; // not found, or only the header matched
+      // The row: by Mention ID (B) when the sheet fills it in, else by the
+      // comment's link (G) — many sheets leave B blank (seen 2026-12-25).
+      const linkKey = (u) => String(u ?? '').trim().toLowerCase().replace(/[?#].*$/, '').replace(/\/+$/, '');
+      let idx = -1;
+      if (mention) {
+        const b = await this.column(spreadsheetId, tabName, 'B');
+        idx = b.findIndex((v, i) => i > 0 && v.trim() === String(mention).trim());
+      }
+      if (idx < 1 && permalink) {
+        const g = await this.column(spreadsheetId, tabName, 'G');
+        idx = g.findIndex((v, i) => i > 0 && linkKey(v) === linkKey(permalink));
+      }
+      if (idx < 1) return 0; // not found
       const row = idx + 1;
       const range = `${quoteTab(tabName)}!${VIEW_COLS[0]}${row}:${VIEW_COLS[1]}${row}`;
       await call(`/${id}/values/${encodeURIComponent(range)}`, {

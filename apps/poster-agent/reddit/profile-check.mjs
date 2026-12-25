@@ -298,6 +298,32 @@ function homeNavInPage() {
  * Home at the top. Last resort: the browser's Back. Never a typed address.
  */
 export async function goHome(page, log = () => {}) {
+  const how = await goHomeRoute(page, log);
+  await closeOpenMenus(page, log);
+  return how;
+}
+
+/**
+ * A menu left open must be closed before the session carries on — scrolling
+ * the feed under an open profile menu is not something a person does. Back
+ * restores the feed exactly as it was left, profile menu included (seen
+ * 2026-12-25), so this runs after every way home. Closed the way a person
+ * closes it: the same button again; Escape only if that did not work.
+ */
+export async function closeOpenMenus(page, log = () => {}) {
+  await sleep(rand(400, 900));
+  for (const sel of ['#expand-user-drawer-button[aria-expanded="true"]', '#navbar-menu-button[aria-expanded="true"]']) {
+    const btn = await deepQueryHandle(page, [sel]).catch(() => null);
+    if (!btn) continue;
+    await sleep(rand(300, 900) * handOf(page).pace);
+    await humanClickHandle(page, btn, { scroll: false }).catch(() => {});
+    await sleep(rand(400, 800));
+    if (await deepQueryHandle(page, [sel]).catch(() => null)) await page.keyboard.press('Escape').catch(() => {});
+    log(`home: closed the ${sel.startsWith('#expand') ? 'profile' : 'navigation'} menu left open.`);
+  }
+}
+
+async function goHomeRoute(page, log) {
   const logo = await deepQueryHandle(page, ['a#reddit-logo']);
   if (logo) {
     await navClick(page, logo);
@@ -432,21 +458,24 @@ export async function checkProfile(page, _step, ctx) {
     log('profile check: TEST RUN — opening the profile anyway.');
   }
 
-  // 2. Through the menu to the profile.
+  // 2. Through the menu to the profile. View Profile links to /user/me/ on some
+  // accounts and to /user/<name>/ on others (seen 2026-12-25): accept both, and
+  // never the Achievements link (/user/<name>/achievements) beside it.
+  const VIEW_PROFILE = ['#user-drawer-content a[href="/user/me/"]', '#user-drawer-content a[href^="/user/"][href$="/"]'];
   await humanClickHandle(page, av, { scroll: false });
   await sleep(rand(700, 1400));
   if (await readServerError(page)) {
     await sleep(rand(500, 1200));
     await closeServerError(page, log);
     // Closing the bar can close the menu with it: open it again.
-    if (!(await deepQueryHandle(page, ['#user-drawer-content a[href="/user/me/"]']))) {
+    if (!(await deepQueryHandle(page, VIEW_PROFILE))) {
       await humanClickHandle(page, av, { scroll: false });
       await sleep(rand(700, 1300));
     }
   }
-  const viewProfile = await deepQueryHandle(page, ['#user-drawer-content a[href="/user/me/"]']);
+  const viewProfile = await deepQueryHandle(page, VIEW_PROFILE);
   if (!viewProfile) {
-    await page.keyboard.press('Escape').catch(() => {});
+    await closeOpenMenus(page, log);
     return { ok: true, health: out.health, skipped: true, reason: 'the menu had no View Profile', seconds: secs() };
   }
   await Promise.all([
