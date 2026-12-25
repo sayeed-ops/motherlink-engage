@@ -61,6 +61,10 @@ const TRACE_FIELDS = [
   'sample',
   'detail', // why a join did not take: button state and any pop-up text
   'confirmedAfterReload',
+  // check_profile: what the hover showed, and what the profile said.
+  'health',
+  'karma',
+  'viewsRead',
 ];
 
 function traceOf(result) {

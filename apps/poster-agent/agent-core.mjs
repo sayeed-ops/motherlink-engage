@@ -15,6 +15,7 @@
 // firebase-admin instance and can be exercised by the self-test.
 
 import { findConflict, isLive, jobPlatform, nextDueAtMs, orderCandidates } from './scheduler.mjs';
+import { mentionId } from './sheets.mjs';
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -695,6 +696,194 @@ export function createStore({ db, FieldValue, Timestamp }) {
       await accountRef(accountId)
         .update({ recentOnReddit: clean, recentOnRedditAt: FieldValue.serverTimestamp() })
         .catch(() => {});
+    },
+
+    // ---- Account health check (reddit/profile-check.mjs) ----------------------
+
+    /**
+     * Is a health check due in this warm-up session? Counts sessions on the
+     * account: due every 3–6 (re-drawn after each check). On when the operator
+     * switched checks on for everyone (agents/control.profileChecks === 'on') or
+     * for this account (profileCheck.enabled — the test accounts). `force` is
+     * TEST ONLY: open the profile even when the hover shows the server error.
+     */
+    async profileCheckTurn(accountId, globalOn) {
+      if (!accountId) return { due: false, force: false };
+      const ref = accountRef(accountId);
+      return db
+        .runTransaction(async (tx) => {
+          const snap = await tx.get(ref);
+          if (!snap.exists) return { due: false, force: false };
+          const pc = snap.get('profileCheck') || {};
+          if (!(globalOn || pc.enabled === true)) return { due: false, force: false };
+          const draw = () => 3 + Math.floor(Math.random() * 4); // 3..6
+          // A first check comes sooner (1–3 sessions) than the steady rhythm.
+          const left = (Number.isFinite(pc.sessionsLeft) ? pc.sessionsLeft : 1 + Math.floor(Math.random() * 3)) - 1;
+          const due = left <= 0;
+          tx.update(ref, { 'profileCheck.sessionsLeft': due ? draw() : left });
+          return { due, force: pc.forceWalk === true };
+        })
+        .catch(() => ({ due: false, force: false }));
+    },
+
+    /** This account's brand comments from the last `days` days that have a
+     *  sheet row: what a profile check reads views for. */
+    async brandCommentsFor(accountId, days = 60) {
+      const since = Date.now() - days * 86_400_000;
+      const snap = await jobs().where('accountId', '==', accountId).where('status', '==', 'posted').get();
+      return snap.docs
+        .map((d) => ({ ref: d.ref, ...d.data() }))
+        .filter((j) => j.projectId && j.permalink && (j.completedAt?.toMillis?.() || 0) >= since);
+    },
+
+    /** Find (or make) the category with this name; returns its id. */
+    async categoryIdByName(name, color) {
+      const cats = db.collection('accountCategories');
+      const all = await cats.get();
+      const hit = all.docs.find((d) => String(d.get('name') || '').toLowerCase() === name.toLowerCase());
+      if (hit) return hit.id;
+      const order = all.docs.reduce((m, d) => Math.max(m, Number(d.get('order')) || 0), 0) + 1;
+      const ref = cats.doc();
+      await ref.set({ name, color, order, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+      return ref.id;
+    },
+
+    /**
+     * Raise a health flag on the account: 'shadowban' or 'banBanner'. The first
+     * time (or the first time after it cleared) it is NEW — Engage shows a red
+     * badge until someone clicks Seen; after that it is a quiet flag. The account
+     * also goes into a category so the list can be filtered by it. Nothing is
+     * paused: the operator decides.
+     */
+    async raiseHealthFlag(accountId, key, text, nowMs) {
+      const ref = accountRef(accountId);
+      const snap = await ref.get();
+      if (!snap.exists) return false;
+      const cur = (snap.get('health') || {})[key];
+      const fresh = !cur || cur.active !== true;
+      const cat = key === 'shadowban' ? ['Likely shadowbanned', 'amber'] : ['Ban banner', 'red'];
+      const catId = await this.categoryIdByName(cat[0], cat[1]).catch(() => null);
+      await ref.update({
+        [`health.${key}`]: {
+          // Keep what earlier sessions added (the ban message, who saw it).
+          ...(fresh ? {} : cur),
+          active: true,
+          firstSeenAtMs: fresh ? nowMs : Number(cur.firstSeenAtMs) || nowMs,
+          lastSeenAtMs: nowMs,
+          seen: fresh ? false : cur.seen === true,
+          text: String(text || '').slice(0, 300),
+        },
+        ...(catId ? { categories: FieldValue.arrayUnion(catId) } : {}),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      return fresh;
+    },
+
+    /** Is the ban banner up with its inbox message not yet read? */
+    async banMessageDue(accountId) {
+      const snap = await accountRef(accountId).get();
+      const b = snap.exists ? (snap.get('health') || {}).banBanner : null;
+      return !!(b && b.active === true && !b.messageReadAtMs);
+    },
+
+    /** The inbox was checked for the ban message (found or not: once is enough). */
+    async saveBanMessage(accountId, message, nowMs) {
+      await accountRef(accountId).update({
+        'health.banBanner.messageReadAtMs': nowMs,
+        'health.banBanner.message': message ? String(message.text || '').slice(0, 1200) : '',
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    },
+
+    /** A later check found the account fine: the flag stays in history but is
+     *  no longer active (the category is left for the operator to take off). */
+    async clearHealthFlag(accountId, key, nowMs) {
+      const ref = accountRef(accountId);
+      const snap = await ref.get();
+      const cur = snap.exists ? (snap.get('health') || {})[key] : null;
+      if (!cur || cur.active !== true) return false;
+      await ref.update({ [`health.${key}.active`]: false, [`health.${key}.clearedAtMs`]: nowMs, updatedAt: FieldValue.serverTimestamp() });
+      return true;
+    },
+
+    /**
+     * Save what a profile check found: the check itself, the flags, the profile's
+     * numbers, and the views of the account's brand comments. Returns the sheet
+     * cells to update — the caller writes them (Sheets is not Firestore's job).
+     */
+    async saveProfileCheck(accountId, jobId, result, nowMs) {
+      const ref = accountRef(accountId);
+      const out = { flagged: [], sheetUpdates: [], viewsSaved: 0 };
+      await ref.update({
+        'health.lastCheck': {
+          atMs: result.atMs || nowMs,
+          result: result.health || 'not-checked',
+          visited: !!result.visited,
+          forced: !!result.forced,
+          jobId: jobId || '',
+        },
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      if (result.health === 'server-error') {
+        if (await this.raiseHealthFlag(accountId, 'shadowban', 'Hovering the account icon showed "We had a server error".', nowMs)) out.flagged.push('shadowban');
+      } else if (result.health === 'ok') {
+        await this.clearHealthFlag(accountId, 'shadowban', nowMs);
+      }
+      if (result.banner) {
+        if (await this.raiseHealthFlag(accountId, 'banBanner', result.banner.text, nowMs)) out.flagged.push('banBanner');
+      }
+
+      const s = result.stats;
+      if (s && Number.isFinite(s.totalKarma)) {
+        const stats = {
+          linkKarma: Number.isFinite(s.postKarma) ? s.postKarma : 0,
+          commentKarma: Number.isFinite(s.commentKarma) ? s.commentKarma : 0,
+          totalKarma: s.totalKarma,
+          karmaSplitRead: Number.isFinite(s.postKarma) && Number.isFinite(s.commentKarma),
+          contributions: Number.isFinite(s.contributions) ? s.contributions : -1,
+          activeIn: Number.isFinite(s.activeIn) ? s.activeIn : -1,
+          redditAge: s.redditAge || '',
+          subscriptions: -1,
+          redditCreatedAtMs: Number(s.redditCreatedAtMs) || 0,
+          capturedAtMs: nowMs,
+          source: 'profile-check',
+        };
+        const cur = await ref.get();
+        const update = { stats, statsRefreshRequestedAt: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp() };
+        // The old end-of-session reader froze wrong baselines (1,000+ karma on a
+        // days-old account). The first good reading replaces them.
+        if (cur.get('statsBaseline')?.source !== 'profile-check') update.statsBaseline = stats;
+        await ref.update(update);
+        await ref.collection('statSnapshots').doc(String(nowMs)).set({ snapshotId: String(nowMs), ...stats });
+      }
+
+      if (Array.isArray(result.items) && result.items.length) {
+        const byId = new Map(result.items.filter((i) => Number.isFinite(i.views)).map((i) => [i.id, i]));
+        const brand = await this.brandCommentsFor(accountId).catch(() => []);
+        const projects = new Map();
+        for (const j of brand) {
+          const m = String(j.permalink).match(/\/comment\/([a-z0-9]+)/i) || String(j.permalink).match(/\/comments\/[a-z0-9]+\/[^/]*\/([a-z0-9]+)/i);
+          const hit = m && byId.get(m[1].toLowerCase());
+          if (!hit) continue;
+          await j.ref.update({ views: hit.views, viewsAtMs: nowMs });
+          out.viewsSaved += 1;
+          if (j.sheetStatus !== 'written') continue;
+          if (!projects.has(j.projectId)) {
+            const p = await db.collection('projects').doc(j.projectId).get();
+            projects.set(j.projectId, (p.exists && p.get('sheet')) || null);
+          }
+          const cfg = projects.get(j.projectId);
+          if (!cfg || cfg.enabled !== true || !cfg.spreadsheetId) continue;
+          out.sheetUpdates.push({
+            spreadsheetId: String(cfg.spreadsheetId),
+            tabName: String(cfg.tabName || 'Posts'),
+            mention: j.sheetMentionNumber ? mentionId(cfg.mentionPrefix, j.sheetMentionNumber) : '',
+            permalink: String(j.permalink),
+            views: hit.views,
+          });
+        }
+      }
+      return out;
     },
 
     /** The username the account has NOW (jobs queued earlier carry none). */

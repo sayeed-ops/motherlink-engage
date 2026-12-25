@@ -10,7 +10,7 @@
 //
 // The Firestore half lives in agent-core.mjs (Engage schema). This file is the
 // loop + the browser automation, ported byte-for-behaviour from ML Studio's
-// agent — old.reddit.com markup, the same verify-before-submit safety.
+// agent — new Reddit only since 2026-12-25, the same verify-before-submit safety.
 //
 // DRY_RUN=1 does everything EXCEPT the final submit (open, verify, type, stop).
 // ============================================================
@@ -32,7 +32,8 @@ import { WARMUP_TYPES, COMMENT_TYPES, LEAD_TYPES, FIRST_VISIT_TYPES } from './re
 import { readRecentCommunities } from './reddit/shortcuts.mjs';
 import { readLoggedInUser, pickLoggedInUser } from './reddit/comment-new.mjs';
 import { composeApproachPlan, describePlan } from './reddit/plan.mjs';
-import { autoHandleDialogs, deepQueryHandle, CancelledError, HumanCheckError, humanClickHandle, typeChar, quietInspector } from './reddit/helpers.mjs';
+import { autoHandleDialogs, deepQueryHandle, CancelledError, HumanCheckError, humanClickHandle, typeChar, quietInspector, setHand, handFor } from './reddit/helpers.mjs';
+import { readBanBanner, readBanMessage } from './reddit/profile-check.mjs';
 import { postToShopify } from './shopify/post.mjs';
 import { openTaskTab } from './tabs.mjs';
 import { firstDifference, sameText } from './typing.mjs';
@@ -116,10 +117,9 @@ const SHEET_MAX_ATTEMPTS = Number(process.env.SHEET_MAX_ATTEMPTS || 5);
 // takes minutes; the web UI calls the agent offline after 20s without a stamp, so
 // the beat has to be independent of the poll loop. Keep it well under that window.
 const HEARTBEAT_MS = Math.min(Number(process.env.HEARTBEAT_MS || 5000), 10000);
-// Posting surface. Env default stays 'old' (the proven path); the live switch is
-// agents/control.postSurface, re-read every poll so 'new' can be tested and rolled
-// back without a restart. See docs/NEW-REDDIT-PLAN.md.
-const POST_SURFACE_DEFAULT = String(process.env.POST_SURFACE || '').trim() === 'new' ? 'new' : 'old';
+// Posting surface: NEW REDDIT ONLY (2026-12-25). The old.reddit poster is gone;
+// POST_SURFACE in .env and agents/control.postSurface are no longer read.
+const POST_SURFACE_DEFAULT = 'new';
 // agents/control as of the last poll, and the surface resolved from it.
 // `control.ok === false` means the read FAILED — every platform is then in dry
 // run until a read succeeds (see resolveDryRun).
@@ -194,248 +194,8 @@ async function stopProfile(profileId) {
 }
 
 // ---- Reddit helpers ----
-function toOldReddit(url) {
-  try {
-    const u = new URL(url);
-    u.hostname = 'old.reddit.com';
-    return u.toString();
-  } catch {
-    return url;
-  }
-}
-async function typeHuman(page, selector, text) {
-  const field = await page.waitForSelector(selector, { visible: true, timeout: 20000 });
-  // A travelling pointer, not Puppeteer's jump-click (see humanMoveTo).
-  const c = await humanClickHandle(page, field, { padX: [12, 40], padY: [8, 16] }).catch(() => ({ ok: false }));
-  // No forced jump-click if the mouse could not land (see humanClickHandle).
-  if (!c.ok) throw new Error(`ABORT: the mouse could not land on ${selector} — nothing was typed (no forced click).`);
-  await sleep(rand(300, 900));
-  for (const ch of text) {
-    await page.focus(selector).catch(() => {});
-    await typeChar(page, ch, { delay: rand(35, 110) });
-    if (Math.random() < 0.04) await sleep(rand(250, 800));
-  }
-}
-async function loggedInUser(page) {
-  try {
-    return await page.evaluate(() => {
-      const a =
-        document.querySelector('#header-bottom-right .user a[href*="/user/"]') ||
-        document.querySelector('.user a[href*="/user/"]');
-      const name = a && a.textContent ? a.textContent.trim() : '';
-      return name || null;
-    });
-  } catch {
-    return null;
-  }
-}
-
-// Post a comment on a thread. Throws on any verification failure. Verbatim from
-// ML Studio — this is the hard-won, load-bearing part.
-async function postComment({ wsEndpoint, threadUrl, redditPostId, expectedUsername, body, jc }) {
-  const log = jc.log;
-  const shot = `last-attempt-${jc.jobId}.png`;
-  const browser = await quietInspector(await puppeteer.connect({ browserWSEndpoint: wsEndpoint, defaultViewport: null, protocolTimeout: 120000 }));
-  try {
-    // This job's Reddit tab — never whatever happened to be first (tabs.mjs).
-    const page = await openTaskTab(browser, { profileId: jc?.job?.adsPowerProfileId ?? 'unknown-profile', platform: 'reddit', log });
-    await page.bringToFront().catch(() => {});
-    autoHandleDialogs(page, log); // never wait on a "leave page?" prompt
-    page.setDefaultTimeout(30000);
-    page.setDefaultNavigationTimeout(45000);
-
-    await page.goto('https://old.reddit.com/', { waitUntil: 'domcontentloaded', timeout: 45000 });
-    await sleep(rand(800, 1800));
-    const who = await loggedInUser(page);
-    // Signed out: flag the account like a human check, so it stops and Engage shows it.
-    if (!who) throw new HumanCheckError({ reason: 'logged out', url: page.url(), text: 'No user is logged in to this AdsPower profile.' });
-    if (expectedUsername && who.toLowerCase() !== String(expectedUsername).toLowerCase())
-      throw new Error(`ABORT: profile is logged in as "${who}", expected "${expectedUsername}".`);
-    if (!expectedUsername)
-      log(`WARNING: no expected username set — skipping the wrong-account safety check (logged in as "${who}").`);
-
-    const oldUrl = toOldReddit(threadUrl);
-    await page.goto(oldUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
-    await sleep(rand(1200, 2600));
-    const onRightThread = await page.evaluate(
-      (id) => document.location.href.includes(id) || !!document.querySelector(`[data-fullname="t3_${id}"]`),
-      redditPostId,
-    );
-    if (!onRightThread) throw new Error(`ABORT: not on the expected thread (${redditPostId}).`);
-
-    const boxSel = 'div.commentarea > div.usertext textarea[name="text"]';
-    const fallbackSel = 'div.commentarea textarea[name="text"]';
-    const sel = (await page.$(boxSel)) ? boxSel : fallbackSel;
-    if (!(await page.$(sel)))
-      throw new Error('ABORT: could not find the comment box (locked/archived thread, or markup changed).');
-
-    await typeHuman(page, sel, body);
-    await sleep(rand(900, 2200));
-
-    // Letter for letter before anything is submitted; repair once by setting the
-    // textarea exactly, else refuse. (A plain textarea: its value is the truth.)
-    const typedValue = await page.$eval(sel, (el) => el.value).catch(() => '');
-    if (!sameText(body, typedValue)) {
-      const d = firstDifference(body, typedValue);
-      log(`old.reddit: typed text differs at ${d?.at} (expected "${d?.expected}", found "${d?.got}") — setting it exactly.`);
-      await page.$eval(sel, (el, v) => {
-        const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-        setter.call(el, v);
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-      }, body);
-      await sleep(rand(400, 900));
-      if (!sameText(body, await page.$eval(sel, (el) => el.value).catch(() => ''))) {
-        throw new Error('ABORT: the comment box would not hold the comment as written — nothing was submitted.');
-      }
-    }
-
-    // Read at the moment of submit, not at the start: turning dry run ON while
-    // this job was typing must still stop it here.
-    if (jc.dryRun) {
-      log('DRY_RUN: typed the comment but NOT submitting.');
-      return { ok: true, dryRun: true, permalink: '' };
-    }
-
-    const taHandle = await page.$(sel);
-    const btnHandle = await page.evaluateHandle((el) => {
-      const form = el.closest('form');
-      if (!form) return null;
-      return (
-        form.querySelector('button[type="submit"]') ||
-        form.querySelector('button.save') ||
-        Array.from(form.querySelectorAll('button')).find((b) => /^(save|comment|reply|post)$/i.test((b.textContent || '').trim())) ||
-        form.querySelector('button')
-      );
-    }, taHandle);
-    const submitBtn = btnHandle.asElement();
-    if (!submitBtn) {
-      await page.screenshot({ path: shot }).catch(() => {});
-      throw new Error('ABORT: could not find the submit button in the comment form (saved ${shot}).');
-    }
-    log('submitting…');
-    await sleep(rand(300, 800));
-    const sc = await humanClickHandle(page, submitBtn, { padX: [8, 24], padY: [6, 12] }).catch(() => ({ ok: false }));
-    // No forced click (jump or scripted el.click(), an untrusted event): if the
-    // mouse could not land, nothing was submitted and the job fails cleanly.
-    if (!sc.ok) throw new Error('ABORT: the mouse could not land on the submit button — nothing was submitted (no forced click).');
-    await sleep(rand(2500, 4000));
-    const stillFull = await page.$eval(sel, (el) => el.value.trim().length > 0).catch(() => true);
-    if (stillFull) {
-      // Reddit may still be sending it; wait once more, then the check below decides.
-      log('the box is still full after the click — waiting once more (no second click).');
-      await sleep(rand(2500, 4000));
-    }
-
-    const check = await page.evaluate((user) => {
-      const errEl = document.querySelector('div.commentarea .error, .ratelimit, .status .error');
-      const err = errEl && errEl.offsetParent !== null && errEl.textContent ? errEl.textContent.trim() : '';
-      const box =
-        document.querySelector('div.commentarea > div.usertext textarea[name="text"]') ||
-        document.querySelector('div.commentarea textarea[name="text"]');
-      const boxText = box ? box.value : '';
-      let permalink = '';
-      if (user) {
-        const mine = Array.from(document.querySelectorAll('div.commentarea .comment')).find((c) => {
-          const a = c.querySelector('a.author');
-          return a && a.textContent.trim().toLowerCase() === String(user).toLowerCase();
-        });
-        permalink = mine?.querySelector('a.bylink')?.href || '';
-      }
-      return { err, boxText, permalink };
-    }, expectedUsername);
-
-    if (check.err) {
-      await page.screenshot({ path: shot }).catch(() => {});
-      throw new Error(`Reddit rejected the comment: "${check.err}" (saved ${shot}).`);
-    }
-    if (check.boxText && check.boxText.trim().length > 0) {
-      await page.screenshot({ path: shot }).catch(() => {});
-      throw new Error('Submit did not register — the comment box still has the text (saved ${shot}).');
-    }
-    if (!check.permalink) {
-      log('WARNING: box cleared but could not confirm the comment by author — check username / shadowban.');
-      await page.screenshot({ path: shot }).catch(() => {});
-    }
-    return { ok: true, dryRun: false, permalink: check.permalink };
-  } finally {
-    browser.disconnect();
-  }
-}
-
-// Capture Reddit-side stats (karma + account age) by BEHAVING LIKE A HUMAN.
-//
-// No API calls, no fetch, no `.json` endpoints — nothing a normal browser session
-// wouldn't do. The agent simply navigates to the account's OWN profile page (a
-// page real users visit), lets it sit a beat, and reads the numbers straight out
-// of the rendered sidebar DOM — "copy the text, keep the important part". Because
-// it's the account's own logged-in AdsPower browser on its own sticky IP, this is
-// indistinguishable from the person glancing at their own karma. There is no
-// request the human UI wouldn't also make, so there's nothing anomalous to flag.
-//
-// Read-only and best-effort: any failure is swallowed so it can never affect
-// posting. Returns a plain-number snapshot, or null if it couldn't read the page.
-// Subscriptions aren't shown on the profile sidebar, so this path leaves them
-// unset (-1) — karma + age are the headline signals and both live here.
-/** Parse NEW reddit's profile page (shreddit). Text-first, for the same reason
- *  the old.reddit parse is: class names churn, the words beside the numbers do
- *  not. Runs inside page.evaluate, so it must be self-contained. */
-function parseNewRedditProfile() {
-  // WRITTEN FROM A LIVE PROBE (2026-08-12), not from guesswork. What the page
-  // actually contains:
-  //     <span karma-number>3,892</span>
-  //     "… 0 followers 3,892 Karma 1 Contributions 1 y Reddit Age …"
-  //
-  // Two things that broke three earlier attempts at this:
-  //   - New reddit shows a COMBINED karma figure. There is no post/comment split
-  //     like old.reddit's sidebar, so any parse demanding both labels declines.
-  //   - The layout is NUMBER-then-LABEL ("3,892 Karma"), the opposite of what
-  //     was assumed.
-  const num = (s) => {
-    const m = String(s || '').replace(/,/g, '').trim().match(/^([\d.]+)\s*([km])?/i);
-    if (!m) return 0;
-    const n = parseFloat(m[1]);
-    if (!Number.isFinite(n)) return 0;
-    return Math.round(n * (m[2] ? (m[2].toLowerCase() === 'k' ? 1e3 : 1e6) : 1));
-  };
-  const flat = (document.body.innerText || '').replace(/\s+/g, ' ');
-
-  // The attribute is the reliable read. The text pattern is only a fallback for
-  // if it gets renamed — and it is anchored to the word "Karma" so a stray digit
-  // elsewhere on the page cannot be mistaken for it, which is exactly how an
-  // earlier version wrote a `1` over a real 3,892.
-  let total = 0;
-  const el = document.querySelector('[karma-number]');
-  if (el) total = num(el.textContent);
-  if (!total) {
-    const m = flat.match(/([\d.,]+\s*[km]?)\s*karma\b/i);
-    if (m) total = num(m[1]);
-  }
-
-  // Account age. New reddit gives a RELATIVE string ("1 y Reddit Age") rather
-  // than a date, so prefer a real <time datetime> when one exists and
-  // approximate otherwise. Coarse, but far better than 0 — which would blank the
-  // account-age display entirely.
-  let createdMs = 0;
-  const t = document.querySelector('time[datetime]');
-  if (t) {
-    const d = Date.parse(t.getAttribute('datetime'));
-    if (!Number.isNaN(d)) createdMs = d;
-  }
-  if (!createdMs) {
-    const m = flat.match(/([\d.]+)\s*(y|yr|yrs|mo|mos|d)\s*reddit\s*age/i);
-    if (m) {
-      const n = parseFloat(m[1]);
-      const u = m[2].toLowerCase();
-      const days = u.startsWith('y') ? 365 : u.startsWith('mo') ? 30 : 1;
-      if (Number.isFinite(n)) createdMs = Date.now() - n * days * 86400000;
-    }
-  }
-
-  // linkKarma/commentKarma stay 0: new reddit genuinely does not publish the
-  // split. Reporting a guessed division would be inventing data — totalKarma is
-  // the number the dashboard leads on anyway.
-  return { linkKarma: 0, commentKarma: 0, totalKarma: total, subscriptions: -1, redditCreatedAtMs: createdMs };
-}
+// (The old.reddit poster and its profile parser were removed on 2026-12-25:
+// every job runs on new Reddit — see postViaNewReddit.)
 
 // ---- Follow-state capture ---------------------------------------------------
 // Which communities does this account ACTUALLY follow?
@@ -537,126 +297,11 @@ async function captureFollowedSubreddits({ wsEndpoint, jc }) {
   }
 }
 
-// PROFILE VISITS ARE TURNED OFF (2026-12-06, the operator's decision).
-//
-// Every 3 days (and after every failed reading) a session ended by opening the
-// account's own profile for 2–4 seconds, reading the karma, and jumping back to
-// the home feed — the same identical move each time, sometimes on old.reddit.
-// It looked automated and the numbers it read were wrong (accounts days into
-// warm-up showed 1,000+ karma). Karma now comes only from what a person types in
-// (comment holds). Do not turn this back on without asking the operator.
-// captureAccountStats() is kept, unused, only so the history reads clearly.
-const PROFILE_STATS_VISITS = false;
-
-async function captureAccountStats({ wsEndpoint, username, accountId, jc }) {
-  if (!username) return null; // no profile to visit without a handle
-  const log = jc?.log ?? rootLog;
-  const postSurface = jc?.postSurface ?? POST_SURFACE_DEFAULT;
-  const browser = await quietInspector(await puppeteer.connect({ browserWSEndpoint: wsEndpoint, defaultViewport: null, protocolTimeout: 120000 }));
-  try {
-    // This job's Reddit tab — never whatever happened to be first (tabs.mjs).
-    const page = await openTaskTab(browser, { profileId: jc?.job?.adsPowerProfileId ?? 'unknown-profile', platform: 'reddit', log });
-    autoHandleDialogs(page, log); // stats capture navigates too
-
-    // TRY THE ACCOUNT'S OWN SURFACE FIRST.
-    //
-    // This used to go straight to old.reddit because the sidebar parse is easy
-    // there — written when POST_SURFACE was 'old'. After the 2026-07-29 switch
-    // that made it the one surface these accounts otherwise never touch, which
-    // splits the footprint the switch existed to keep on one surface. Now it
-    // reads the profile where the account actually lives, and only falls back to
-    // old.reddit if that yields nothing — so a shreddit markup change costs us
-    // the tidy path, never the capture itself.
-    if (postSurface === 'new') {
-      try {
-        await page.goto(`https://www.reddit.com/user/${encodeURIComponent(username)}/`, {
-          waitUntil: 'domcontentloaded',
-          timeout: 45000,
-        });
-        await sleep(rand(1500, 3200)); // actually look at the page
-        await page.evaluate(() => window.scrollBy(0, 120 + Math.random() * 200)).catch(() => {});
-        await sleep(rand(400, 1100));
-        const snapNew = await page.evaluate(parseNewRedditProfile);
-        if (snapNew && snapNew.totalKarma > 0) {
-          log(`stats: read from new reddit — karma ${snapNew.totalKarma}.`);
-          await page.goto('https://www.reddit.com/', { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
-          await sleep(rand(900, 2200));
-          return snapNew;
-        }
-
-        log('stats: new-reddit profile gave no karma — falling back to old.reddit for this capture.');
-      } catch (e) {
-        log(`stats: new-reddit profile read failed (${e.message}) — falling back to old.reddit.`);
-      }
-    }
-
-    // Visit the account's own profile — exactly what a curious user does.
-    const profileUrl = `https://old.reddit.com/user/${encodeURIComponent(username)}/`;
-    await page.goto(profileUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
-    await sleep(rand(1500, 3200)); // human dwell — actually look at the page
-    await page.evaluate(() => window.scrollBy(0, 120 + Math.random() * 200)).catch(() => {});
-    await sleep(rand(400, 1100));
-
-    // Read the sidebar text and pull out only karma + cake day. Text parsing is
-    // more robust to old.reddit's occasional markup tweaks than exact selectors.
-    const snap = await page.evaluate(() => {
-      const side = document.querySelector('.side') || document.body;
-      const text = (side.innerText || '').replace(/ /g, ' ');
-      const num = (s) => parseInt(String(s || '').replace(/[^\d]/g, ''), 10) || 0;
-
-      // "12,345 post karma" / "6,789 comment karma" (labels sit next to numbers).
-      let link = 0;
-      let comment = 0;
-      const pm = text.match(/([\d,]+)\s*(?:post|link)\s*karma/i);
-      const cm = text.match(/([\d,]+)\s*comment\s*karma/i);
-      if (pm) link = num(pm[1]);
-      if (cm) comment = num(cm[1]);
-      // Fallback to the explicit karma spans if the labels moved.
-      if (!link) link = num(document.querySelector('span.karma:not(.comment-karma)')?.textContent);
-      if (!comment) comment = num(document.querySelector('span.karma.comment-karma')?.textContent);
-
-      // Cake day — the exact date lives in a <time> element's datetime/title.
-      let createdMs = 0;
-      const timeEl = side.querySelector('time[datetime]') || document.querySelector('.age time[datetime]');
-      if (timeEl) {
-        const d = Date.parse(timeEl.getAttribute('datetime'));
-        if (!Number.isNaN(d)) createdMs = d;
-      }
-      if (!createdMs) {
-        const t2 = side.querySelector('time[title]');
-        if (t2) {
-          const d = Date.parse(t2.getAttribute('title'));
-          if (!Number.isNaN(d)) createdMs = d;
-        }
-      }
-
-      return { linkKarma: link, commentKarma: comment, totalKarma: link + comment, subscriptions: -1, redditCreatedAtMs: createdMs };
-    });
-
-    // NEVER LEAVE THE ACCOUNT PARKED ON OLD.REDDIT.
-    //
-    // This function reads the profile from old.reddit because the sidebar parse
-    // is easy there — written when POST_SURFACE was 'old'. Since the 2026-07-29
-    // switch to new reddit that is a surface it otherwise never touches, and
-    // because this runs LAST in a job, the browser was being left sitting on it:
-    // a session that browses www.reddit.com for seven minutes and then ends on
-    // old.reddit is precisely the split footprint the new-reddit move existed to
-    // eliminate. Affects posting too, not just warm-up.
-    //
-    // Going home afterwards is the cheap half of the fix. The real one is to
-    // parse the profile on whichever surface the account actually uses, so
-    // old.reddit is never opened at all.
-    const home = postSurface === 'new' ? 'https://www.reddit.com/' : 'https://old.reddit.com/';
-    await page.goto(home, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
-    await sleep(rand(900, 2200));
-
-    // If the sidebar gave us nothing usable, report no-capture rather than zeros.
-    if (!snap || (!snap.totalKarma && !snap.redditCreatedAtMs)) return null;
-    return snap;
-  } finally {
-    browser.disconnect();
-  }
-}
+// The old end-of-session profile visit (a typed /user/ address, 2–4 seconds,
+// then straight back, with an old.reddit fallback) was removed on 2026-12-25.
+// The profile is now read by the check_profile warm-up step
+// (reddit/profile-check.mjs): through the account menu, mid-session, every 3–6
+// sessions, on new Reddit only.
 
 // Whether to bother capturing this session. Keeping it human means NOT visiting
 // the profile after every single comment (that regularity is its own tell): do it
@@ -689,6 +334,8 @@ async function postViaNewReddit({ wsEndpoint, job, allow = null, jc }) {
   try {
     // This job's Reddit tab — never whatever happened to be first (tabs.mjs).
     page = await openTaskTab(browser, { profileId: jc?.job?.adsPowerProfileId ?? 'unknown-profile', platform: 'reddit', log });
+    // This account's own way of moving the mouse (helpers.mjs handFor).
+    setHand(page, handFor(job.accountId || job.adsPowerProfileId || ''));
     await page.bringToFront().catch(() => {});
     // Answer "Reload site? Changes you made may not be saved." without a human.
     // The AdsPower tab is reused between jobs, so a previous run that typed but
@@ -857,12 +504,65 @@ async function haltForHumanCheck(jc, job, e) {
 //      deliberately not widened, so this guarantee did not become conditional.
 //   2. It can never fail the account. Every warm-up primitive soft-skips, so a
 //      session degrades to "did less than planned" rather than throwing.
+/**
+ * After a warm-up's plan: what the session learned about the account's health.
+ *  - The ban banner, on the page already open — every session, no extra step.
+ *  - The profile check's result, when it ran (check_profile): flags, profile
+ *    numbers, brand comments' views, then those views into the project sheet.
+ * Never fails the session: the job carries on and the operator decides.
+ * Returns the flags newly raised.
+ */
+async function recordHealth({ page, job, jc, ctx, log }) {
+  const raised = [];
+  const now = Date.now();
+  try {
+    const banner = (ctx.profileResult && ctx.profileResult.banner) || (await readBanBanner(page));
+    if (banner && (await store.raiseHealthFlag(job.accountId, 'banBanner', banner.text, now))) {
+      raised.push('banBanner');
+      log(`health: ⚠ Reddit shows a ${banner.permanent ? 'permanent ' : ''}${banner.kind} banner — "${banner.text}". Flagged on the account; the session carried on.`);
+    }
+    // The banner says "check your inbox" — a person would, once. Only while the
+    // flag is up and its message has not been read; never again after that.
+    if (banner && (await store.banMessageDue(job.accountId))) {
+      const message = await readBanMessage(page, log);
+      if (message !== undefined) await store.saveBanMessage(job.accountId, message, Date.now());
+    }
+  } catch (e) {
+    log(`health: banner read failed — ${e.message}`);
+  }
+  const res = ctx.profileResult;
+  if (!res) return raised;
+  try {
+    const saved = await store.saveProfileCheck(job.accountId, jc.ref?.id || '', res, now);
+    for (const f of saved.flagged) raised.push(f);
+    const s = res.stats;
+    log(
+      `health: ${res.health === 'server-error' ? 'server error on hover — likely shadowbanned; profile not opened' : res.health || 'checked'}` +
+        (s ? ` · karma ${s.totalKarma ?? '?'} (${s.postKarma ?? '?'} post / ${s.commentKarma ?? '?'} comment) · ${s.contributions ?? '?'} contributions` : '') +
+        (saved.viewsSaved ? ` · views saved for ${saved.viewsSaved} brand comment(s)` : '') +
+        (saved.flagged.length ? ` · NEW flag: ${saved.flagged.join(', ')}` : ''),
+    );
+    for (const u of saved.sheetUpdates) {
+      try {
+        const row = await sheets().updateViews(u.spreadsheetId, u.tabName, { mention: u.mention, permalink: u.permalink, views: u.views, atMs: now });
+        log(row ? `sheet: ${u.mention || 'comment'} → ${u.views} views (row ${row}).` : `sheet: ${u.mention || u.permalink} not found in the sheet — views kept on the job only.`);
+      } catch (e) {
+        log(`sheet: views not written (${e.message}) — kept on the job.`);
+      }
+    }
+  } catch (e) {
+    log(`health: could not save the check — ${e.message}`);
+  }
+  return raised;
+}
+
 async function runWarmupSession({ wsEndpoint, job, jc }) {
   const log = jc.log;
   const browser = await quietInspector(await puppeteer.connect({ browserWSEndpoint: wsEndpoint, defaultViewport: null, protocolTimeout: 120000 }));
   try {
     // This job's Reddit tab — never whatever happened to be first (tabs.mjs).
     const page = await openTaskTab(browser, { profileId: jc?.job?.adsPowerProfileId ?? 'unknown-profile', platform: 'reddit', log });
+    setHand(page, handFor(job.accountId || job.adsPowerProfileId || ''));
     await page.bringToFront().catch(() => {});
     autoHandleDialogs(page, log);
     // Same focus emulation as posting. With several profiles open only one
@@ -884,6 +584,23 @@ async function runWarmupSession({ wsEndpoint, job, jc }) {
     const dropped = raw.length - plan.length;
     if (dropped) log(`warm-up: dropped ${dropped} step(s) not in the warm-up vocabulary.`);
     if (!plan.length) return { trace: [], summary: { planned: 0, ran: 0, skipped: 0, failed: 0, upvoted: 0 } };
+    // Health check (profile-check.mjs): every 3–6 sessions per account, at a
+    // random point mid-session — added HERE, after the filter, because it is the
+    // agent's own step and not something a queued plan may ask for. Off unless
+    // agents/control.profileChecks is 'on' or the account is switched on alone.
+    let profileCheck = { due: false, force: false };
+    try {
+      profileCheck = await store.profileCheckTurn(job.accountId, control.ok && control.data?.profileChecks === 'on');
+    } catch (e) {
+      log(`health check: could not read the turn — ${e.message}`);
+    }
+    if (profileCheck.due && plan.length >= 2) {
+      const lo = Math.max(1, Math.floor(plan.length * 0.35));
+      const hi = Math.max(lo, Math.ceil(plan.length * 0.75));
+      const at = lo + Math.floor(Math.random() * (hi - lo + 1));
+      plan.splice(Math.min(at, plan.length), 0, { type: 'check_profile' });
+      log(`health check: due this session (step ${Math.min(at, plan.length - 1) + 1} of ${plan.length})${profileCheck.force ? ' — FORCED profile walk (test)' : ''}.`);
+    }
     // Bot self-check, when switched on for the account (botcheck.mjs).
     if (jc.botCheck) await store.saveBotCheck(jc.ref, await runBotCheck(browser, 'before', { log, returnTo: page }));
 
@@ -900,6 +617,7 @@ async function runWarmupSession({ wsEndpoint, job, jc }) {
       },
       cancel: jc.cancel,
       log,
+      profileCheck: { force: profileCheck.force === true },
     };
     log(`warm-up plan: ${plan.length} step(s) — ${plan.map((s) => s.type).join(' → ')}`);
 
@@ -919,6 +637,7 @@ async function runWarmupSession({ wsEndpoint, job, jc }) {
     // A warm-up visits communities all session, so it is what changes Recent
     // most. Same reading the posting path takes — see writeRecentSnapshot.
     await store.writeRecentSnapshot(job.accountId, await readRecentCommunities(page));
+    const healthFlags = await recordHealth({ page, job, jc, ctx, log });
     // An account added without its Reddit username: read it off the page the
     // session is already on (<shreddit-app logged-in-username>) — no extra page,
     // no visit to the profile. ONCE per account: the account doc is checked
@@ -951,6 +670,9 @@ async function runWarmupSession({ wsEndpoint, job, jc }) {
       // Skipped because the account already followed it — expected and healthy,
       // not a miss. Kept separate so it cannot be mistaken for a drifted selector.
       alreadyJoined: trace.filter((t) => t.type === 'join_subreddit' && t.reason === 'already-joined').length,
+      // Health flags RAISED this session (new ones only — a flag already up is
+      // not news). The activity view reads this.
+      ...(healthFlags.length ? { healthFlags } : {}),
     };
     return { trace, summary };
   } finally {
@@ -1343,16 +1065,6 @@ async function processJob(jc) {
       }
     }
 
-    if (PROFILE_STATS_VISITS && job.expectedUsername && shouldCaptureStats(account, Date.now())) {
-      jc.setStage('reading account stats');
-      try {
-        const snap = await captureAccountStats({ wsEndpoint, username: job.expectedUsername, accountId: job.accountId, jc });
-        if (snap) await store.writeAccountStats(job.accountId, snap, Date.now());
-      } catch (e) {
-        log(`warm-up stats capture skipped: ${e.message}`);
-      }
-    }
-
     if (CLOSE_AFTER) await stopProfile(job.adsPowerProfileId);
     await store.completeWarmupRun(ref, job, out);
     const s = out.summary;
@@ -1375,16 +1087,6 @@ async function processJob(jc) {
       await store.releaseCommentDraft(job, 'failed', e.message);
       await store.saveFailureEvidence(ref, jc.logTail, jc.failureEvidence);
       return store.failJob(ref, e.message, e.trace);
-    }
-
-    if (PROFILE_STATS_VISITS && job.expectedUsername && shouldCaptureStats(account, Date.now())) {
-      jc.setStage('reading account stats');
-      try {
-        const snap = await captureAccountStats({ wsEndpoint, username: job.expectedUsername, accountId: job.accountId, jc });
-        if (snap) await store.writeAccountStats(job.accountId, snap, Date.now());
-      } catch (e) {
-        log(`comment job stats capture skipped: ${e.message}`);
-      }
     }
 
     if (CLOSE_AFTER) await stopProfile(job.adsPowerProfileId);
@@ -1411,39 +1113,14 @@ async function processJob(jc) {
   }
 
   let result;
-  jc.setStage(jc.postSurface === 'new' ? `posting to r/${job.subreddit || '?'}` : 'posting');
+  jc.setStage(`posting to r/${job.subreddit || '?'}`);
   try {
-    result =
-      jc.postSurface === 'new'
-        ? await postViaNewReddit({ wsEndpoint, job, jc })
-        : await postComment({
-            wsEndpoint,
-            threadUrl: job.threadUrl,
-            redditPostId: job.redditPostId,
-            expectedUsername: job.expectedUsername,
-            body: job.body,
-            jc,
-          });
+    result = await postViaNewReddit({ wsEndpoint, job, jc });
   } catch (e) {
     if (e.humanCheck) return haltForHumanCheck(jc, job, e);
     if (CLOSE_AFTER) await stopProfile(job.adsPowerProfileId);
     await store.saveFailureEvidence(ref, jc.logTail, jc.failureEvidence);
     return store.failJob(ref, e.message, e.trace);
-  }
-
-  if (PROFILE_STATS_VISITS && job.expectedUsername && shouldCaptureStats(account, Date.now())) {
-    jc.setStage('reading account stats');
-    try {
-      const snap = await captureAccountStats({ wsEndpoint, username: job.expectedUsername, accountId: job.accountId, jc });
-      if (snap) {
-        await store.writeAccountStats(job.accountId, snap, Date.now());
-        log(`stats captured from profile — karma ${snap.totalKarma}.`);
-      } else {
-        log('stats capture: sidebar not readable, skipped.');
-      }
-    } catch (e) {
-      log(`stats capture skipped: ${e.message}`);
-    }
   }
 
   if (CLOSE_AFTER) await stopProfile(job.adsPowerProfileId);
@@ -1720,10 +1397,7 @@ async function readControlAndSurface() {
   if (nextDry !== prevDry) log(`dry-run switched ${nextDry ? 'ON (will not submit)' : 'OFF (posting for real)'}.`);
   // One read of agents/control per poll serves both switches — it used to be
   // read twice.
-  const sv = control.ok ? control.data.postSurface : undefined;
-  const nextSurface = sv === 'old' || sv === 'new' ? sv : POST_SURFACE_DEFAULT;
-  if (nextSurface !== postSurface) log(`posting surface switched to ${nextSurface === 'new' ? 'NEW reddit' : 'old.reddit'}.`);
-  postSurface = nextSurface;
+  postSurface = 'new';
 }
 
 // ---- Sleeping when idle ----

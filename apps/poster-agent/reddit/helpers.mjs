@@ -906,24 +906,74 @@ export async function quietInspector(browser) {
 
 const mousePos = new WeakMap();
 
+// --- each account's own hand ------------------------------------------------
+// Real people are consistent with themselves and different from each other: one
+// moves fast in wide arcs and often overshoots, another is slow and precise.
+// Fifty accounts that all move the same way is a pattern; one account that
+// always moves its own way is a person. So every account gets a HAND, worked out
+// from its id (nothing stored, the same every session), and every movement still
+// varies inside it. Tests and pages with no hand use NEUTRAL_HAND, which is the
+// movement the agent had before hands existed.
+
+export const NEUTRAL_HAND = Object.freeze({ speed: 1, bow: 1, overshoot: 0.25, wobble: 1, aimSpread: 0.22, pace: 1 });
+
+/** FNV-1a over the seed, then a small generator — deterministic per account. */
+export function seededRandom(seed) {
+  let h = 0x811c9dc5;
+  for (const ch of String(seed)) {
+    h ^= ch.codePointAt(0);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  let x = h || 1;
+  return () => {
+    x ^= x << 13;
+    x >>>= 0;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    x >>>= 0;
+    return x / 4294967296;
+  };
+}
+
+/** The hand of one account. Ranges stay inside what real hands do. */
+export function handFor(seed) {
+  const r = seededRandom(`hand:${seed}`);
+  const between = (a, b) => a + (b - a) * r();
+  return Object.freeze({
+    speed: between(0.78, 1.3), // >1 = quicker moves
+    bow: between(0.5, 1.6), // how wide the arcs are
+    overshoot: between(0.1, 0.38), // chance a long move overshoots and corrects
+    wobble: between(0.6, 1.7), // tremor along the way
+    aimSpread: between(0.14, 0.3), // how far from a button's centre it lands
+    pace: between(0.8, 1.3), // reading/dwell tempo (>1 = slower reader)
+  });
+}
+
+const hands = new WeakMap();
+/** Give this page an account's hand; every move on it uses it from then on. */
+export function setHand(page, hand) {
+  if (page && hand) hands.set(page, hand);
+}
+export const handOf = (page) => hands.get(page) || NEUTRAL_HAND;
+
 /** The points of one movement from `from` to `to`, each with the wait before it
  *  (ms). Pure, so it can be tested. */
-export function mousePath(from, to, rnd = Math.random) {
+export function mousePath(from, to, rnd = Math.random, hand = NEUTRAL_HAND) {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const dist = Math.hypot(dx, dy);
   if (dist < 2) return [{ x: to.x, y: to.y, waitMs: 0 }];
   // Fitts-like: longer moves take longer, but not proportionally.
-  const duration = 160 + 120 * Math.log2(dist / 25 + 1) + rnd() * 140;
+  const duration = (160 + 120 * Math.log2(dist / 25 + 1) + rnd() * 140) / hand.speed;
   const steps = Math.max(6, Math.min(70, Math.round(duration / (10 + rnd() * 8))));
   // A gentle bow to one side, scaled to the distance.
   const nx = -dy / dist;
   const ny = dx / dist;
-  const bow = (rnd() - 0.5) * Math.min(0.3 * dist, 120);
+  const bow = (rnd() - 0.5) * Math.min(0.3 * dist, 120) * hand.bow;
   const c1 = { x: from.x + dx * 0.3 + nx * bow, y: from.y + dy * 0.3 + ny * bow };
   const c2 = { x: from.x + dx * 0.7 + nx * bow * 0.6, y: from.y + dy * 0.7 + ny * bow * 0.6 };
   // Sometimes overshoot a little and come back.
-  const overshoot = dist > 250 && rnd() < 0.25;
+  const overshoot = dist > 250 && rnd() < hand.overshoot;
   const end = overshoot ? { x: to.x + (dx / dist) * (3 + rnd() * 6), y: to.y + (dy / dist) * (3 + rnd() * 6) } : to;
   const ease = (t) => t * t * t * (10 - 15 * t + 6 * t * t); // minimum-jerk
   const pts = [];
@@ -933,8 +983,8 @@ export function mousePath(from, to, rnd = Math.random) {
     let x = u * u * u * from.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * end.x;
     let y = u * u * u * from.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * end.y;
     if (i < steps) {
-      x += (rnd() - 0.5) * 1.2;
-      y += (rnd() - 0.5) * 1.2;
+      x += (rnd() - 0.5) * 1.2 * hand.wobble;
+      y += (rnd() - 0.5) * 1.2 * hand.wobble;
     }
     pts.push({ x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, waitMs: Math.round(duration / steps) });
   }
@@ -952,11 +1002,20 @@ export function mousePath(from, to, rnd = Math.random) {
 export async function humanMoveTo(page, x, y) {
   let from = mousePos.get(page);
   if (!from) {
+    // Nothing known yet about this tab: the pointer comes IN from an edge of
+    // the window, the way it does when a hand reaches for the mouse — not out
+    // of thin air in the middle of the page.
     const v = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight })).catch(() => ({ w: 1280, h: 800 }));
-    from = { x: Math.round(v.w * (0.3 + Math.random() * 0.4)), y: Math.round(v.h * (0.3 + Math.random() * 0.4)) };
+    const edge = Math.floor(Math.random() * 3); // right, bottom, top-right area
+    from =
+      edge === 0
+        ? { x: v.w - 2 - Math.round(Math.random() * 20), y: Math.round(v.h * (0.2 + Math.random() * 0.6)) }
+        : edge === 1
+          ? { x: Math.round(v.w * (0.3 + Math.random() * 0.6)), y: v.h - 2 - Math.round(Math.random() * 20) }
+          : { x: Math.round(v.w * (0.6 + Math.random() * 0.38)), y: 2 + Math.round(Math.random() * 30) };
     await page.mouse.move(from.x, from.y).catch(() => {});
   }
-  for (const p of mousePath(from, { x, y })) {
+  for (const p of mousePath(from, { x, y }, Math.random, handOf(page))) {
     if (p.waitMs) await sleep(p.waitMs);
     await page.mouse.move(p.x, p.y).catch(() => {});
   }
@@ -1009,6 +1068,16 @@ export function setClickLog(fn) {
   clickLog = typeof fn === 'function' ? fn : () => {};
 }
 
+/** Where on a small target a hand lands: around the centre, spread by the
+ *  account's hand, never in the outer 12% where a miss would slip off. Pure. */
+export function aimPoint(r, spread = NEUTRAL_HAND.aimSpread, rnd = Math.random) {
+  // Sum of three uniforms ≈ a bell curve, without Box–Muller's log(0) edge.
+  const bell = () => (rnd() + rnd() + rnd()) / 1.5 - 1; // −1 … 1, mostly near 0
+  const fx = Math.max(0.12, Math.min(0.88, 0.5 + bell() * spread * 1.6));
+  const fy = Math.max(0.15, Math.min(0.85, 0.5 + bell() * spread * 1.4));
+  return { x: Math.round((r.x + r.w * fx) * 10) / 10, y: Math.round((r.y + r.h * fy) * 10) / 10 };
+}
+
 export async function humanClickHandle(page, handle, { padX = [24, 60], padY = [8, 20], scroll = true, guard = true } = {}) {
   // `scroll: false` for a target inside an overlay that is already on screen —
   // a suggestion in the open search list. Scrolling there moves the page BEHIND
@@ -1023,8 +1092,16 @@ export async function humanClickHandle(page, handle, { padX = [24, 60], padY = [
   if (guard && (await isCovered(handle))) await dismissBlockingOverlay(page, clickLog);
   const r = await elementRect(handle);
   if (!r || r.w <= 4 || r.h <= 4) return { ok: false, rect: r, hit: '' };
-  const x = r.x + Math.min(rand(padX[0], padX[1]), r.w * 0.45);
-  const y = r.y + Math.min(rand(padY[0], padY[1]), r.h * 0.6);
+  let x = r.x + Math.min(rand(padX[0], padX[1]), r.w * 0.45);
+  let y = r.y + Math.min(rand(padY[0], padY[1]), r.h * 0.6);
+  // A BUTTON-sized target is hit somewhere around its middle, not at the same
+  // offset from its top-left every time. Big targets (a post card, a comment
+  // box) keep the corner rule above: their middle can be a link or a video.
+  if (r.w <= 180 && r.h <= 64) {
+    const p = aimPoint(r, handOf(page).aimSpread);
+    x = p.x;
+    y = p.y;
+  }
   const hit = await page
     .evaluate(
       ({ px, py }) => {

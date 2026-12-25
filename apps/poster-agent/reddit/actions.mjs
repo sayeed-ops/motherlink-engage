@@ -23,6 +23,7 @@ import {
 } from './browse.mjs';
 import { openFeedPost, openFeed, openPostSubreddit, searchKeyword, joinSubreddit } from './browse-warmup.mjs';
 import { enterSubreddit, openRecentPost } from './shortcuts.mjs';
+import { checkProfile } from './profile-check.mjs';
 
 export const ACTIONS = {
   // browse (Phase 2) — also the warm-up vocabulary (Phase 4)
@@ -60,6 +61,10 @@ export const ACTIONS = {
   // search_subreddit / find_target when what it wanted is not there.
   enter_subreddit: enterSubreddit,
   open_recent_post: openRecentPost,
+  // The account health check (reddit/profile-check.mjs). NOT in WARMUP_TYPES:
+  // the composer never plans it. The agent inserts it itself, mid-session, every
+  // 3–6 warm-ups, AFTER the plan has passed the WARMUP_TYPES backstop.
+  check_profile: checkProfile,
   // terminal
   post_comment: typeAndSubmitComment,
 };

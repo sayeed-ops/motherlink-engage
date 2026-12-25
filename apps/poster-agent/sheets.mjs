@@ -57,6 +57,12 @@ const MONTHS = [
 ];
 
 /** A tab name as A1 notation. Apostrophes double; see config.ts. */
+/** Where a brand comment's views go: right after the posting columns (A–J).
+ *  Kept out of SHEET_COLUMNS on purpose — those are what an append writes, and
+ *  views are only ever written later, into a row that already exists. */
+export const VIEW_COLS = ['K', 'L'];
+export const VIEW_HEADERS = ['Views', 'Views updated'];
+
 export function quoteTab(name) {
   return `'${String(name).replace(/'/g, "''")}'`;
 }
@@ -199,6 +205,35 @@ export function createSheets({ keyPath, serviceAccount, fetchImpl = fetch, timeo
         body: { values: [SHEET_COLUMNS] },
       });
       return true;
+    },
+
+    /**
+     * Write a comment's views into its EXISTING row (K = Views, L = Views
+     * updated), found by Mention ID in B — or by permalink in G when the project
+     * does not number its rows. Never adds a row. The two headers are written
+     * only if K1/L1 are empty. Returns the row number, or 0 if the row is not
+     * in the sheet.
+     */
+    async updateViews(spreadsheetId, tabName, { mention, permalink, views, atMs = Date.now() }) {
+      const id = encodeURIComponent(spreadsheetId);
+      const head = `${quoteTab(tabName)}!${VIEW_COLS[0]}1:${VIEW_COLS[1]}1`;
+      const got = await call(`/${id}/values/${encodeURIComponent(head)}`);
+      if (!(got?.values?.[0] ?? []).some((c) => String(c ?? '').trim())) {
+        await call(`/${id}/values/${encodeURIComponent(head)}`, { method: 'PUT', query: { valueInputOption: 'RAW' }, body: { values: [VIEW_HEADERS] } });
+      }
+      const [col, needle] = mention ? ['B', mention] : ['G', permalink];
+      if (!needle) return 0;
+      const column = await this.column(spreadsheetId, tabName, col);
+      const idx = column.findIndex((v) => v.trim() === String(needle).trim());
+      if (idx < 1) return 0; // not found, or only the header matched
+      const row = idx + 1;
+      const range = `${quoteTab(tabName)}!${VIEW_COLS[0]}${row}:${VIEW_COLS[1]}${row}`;
+      await call(`/${id}/values/${encodeURIComponent(range)}`, {
+        method: 'PUT',
+        query: { valueInputOption: 'RAW' },
+        body: { values: [[Number(views) || 0, datePosted(atMs).date]] },
+      });
+      return row;
     },
 
     /** Append one row below everything already there. */
