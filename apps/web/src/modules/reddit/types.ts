@@ -236,8 +236,14 @@ export interface AccountStats {
   redditCreatedAtMs: number;
   /** When the agent captured this, epoch ms. */
   capturedAtMs: number;
-  /** Where it came from — always the in-session agent for now. */
-  source: 'agent-session';
+  /** Where it came from: the old end-of-session visit, or the health check. */
+  source: 'agent-session' | 'profile-check';
+  /** True when post/comment karma came from the karma tooltip (health check). */
+  karmaSplitRead?: boolean;
+  /** From the profile sidebar (health check only). */
+  contributions?: number;
+  activeIn?: number;
+  redditAge?: string;
 }
 
 /** One point in an account's karma/subscription history. Append-only, stored at

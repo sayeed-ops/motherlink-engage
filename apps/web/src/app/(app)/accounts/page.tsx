@@ -30,6 +30,8 @@ import {
   useAccountCategories,
 } from '@/components/AccountCategories';
 import { categoriesOf, matchesCategoryFilter } from '@/modules/accounts/categories';
+import { healthFlagsOf, type HealthFlag } from '@/modules/accounts/health';
+import { apiPost } from '@/lib/api';
 
 // Posting identities — the Reddit accounts the tool can post FROM.
 //
@@ -79,6 +81,8 @@ interface Account {
   proxyIp: AccountProxyIp | null;
   /** Ids of the categories it is in (modules/accounts/categories). */
   categories: string[];
+  /** Health flags the agent raised (modules/accounts/health). */
+  health: HealthFlag[];
 }
 
 const ms = (v: unknown): number =>
@@ -159,6 +163,7 @@ export default function AccountsPage() {
           communities: normalizeCommunityList(a.warmupCommunities).map((c) => ({ name: c.name, comment: c.roles.includes('comment') })),
           joined: joinedCommunities(a),
           categories: categoriesOf(a),
+          health: healthFlagsOf(a),
         };
       })
       .sort((x, y) => x.label.localeCompare(y.label));
@@ -389,6 +394,7 @@ export default function AccountsPage() {
                     </div>
                     <span className={`badge ${STATUS_BADGE[a.status]}`}>{a.status}</span>
                   </div>
+                  {a.health.length > 0 && <HealthFlags accountId={a.accountId} flags={a.health} canManage={canManage} />}
                   {a.humanCheckOpen && (
                     <Link href={`/accounts/${a.accountId}`} className="alert alert-error small" style={{ marginBottom: 10, textDecoration: 'none' }}>
                       {a.humanCheckLine}
@@ -483,5 +489,51 @@ export default function AccountsPage() {
         )}
       </div>
     </>
+  );
+}
+
+/**
+ * Health flags on an account card. A flag nobody has acknowledged is a red
+ * alert with a "Seen" button; once seen it is a quiet badge (its category stays
+ * for filtering). The account keeps working either way — the operator decides.
+ */
+function HealthFlags({ accountId, flags, canManage }: { accountId: string; flags: HealthFlag[]; canManage: boolean }) {
+  const [busy, setBusy] = useState('');
+  const seen = async (key: string) => {
+    setBusy(key);
+    try {
+      await apiPost(`/api/accounts/${accountId}/health/seen`, { key });
+    } catch {
+      // the snapshot shows the result; a failure just leaves the alert up
+    } finally {
+      setBusy('');
+    }
+  };
+  const when = (t: number) => (t ? new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '');
+  return (
+    <div style={{ marginBottom: 10, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+      {flags.map((f) =>
+        f.seen ? (
+          <span key={f.key} className="badge badge-no-dot" title={`${f.message || f.text}${f.lastSeenAtMs ? ` · last seen ${when(f.lastSeenAtMs)}` : ''}`}>
+            <TriangleAlert size={11} style={{ marginRight: 3, verticalAlign: '-1px' }} />
+            {f.label}
+          </span>
+        ) : (
+          <div key={f.key} className="alert alert-error small" style={{ margin: 0, width: '100%', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ flex: 1 }}>
+              <strong>{f.label}</strong>
+              {f.firstSeenAtMs ? ` · since ${when(f.firstSeenAtMs)}` : ''}
+              {f.text && <span className="text-dim"> — {f.text}</span>}
+              {f.message && <span style={{ display: 'block', marginTop: 4 }}>Reddit’s message: {f.message}</span>}
+            </span>
+            {canManage && (
+              <button type="button" className="btn btn-sm" disabled={busy === f.key} onClick={() => seen(f.key)}>
+                Seen
+              </button>
+            )}
+          </div>
+        ),
+      )}
+    </div>
   );
 }

@@ -1,7 +1,15 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-25 · everything below is **in production** (main = this note's commit after today's ship). The 25 Dec, 24 Dec, 22 Dec and 20 Dec agent changes need UPDATE.bat on the server._
+_Last updated 2026-12-25 (evening) · everything below is **in production** (main = this note's commit after today's ship). The 25 Dec, 24 Dec, 22 Dec and 20 Dec agent changes need UPDATE.bat on the server. The account health check is **switched off** until it is turned on._
 
+
+## Account health check (new — 25 Dec, agent + Engage, switched off for now)
+- During warm-ups the agent now notices Reddit's "this account has been banned" banner and flags the account. The first time, it opens the inbox as the banner suggests and saves Reddit's message.
+- Every 3–6 warm-ups it hovers its profile picture. If Reddit shows its "server error" bar (the usual sign of a shadowban), it flags the account, closes the bar and does not open the profile.
+- Otherwise it opens its own profile from the menu, spends 20–60 seconds there like a person, and reads karma (including post/comment split), contributions and account age.
+- Brand comments' view counts are read from the profile and written into the project's sheet ("Views" and "Views updated" columns).
+- A new flag shows as a red notice on the account card with a "Seen" button, then becomes a small badge. Flags are also categories you can filter by. The account keeps working — you decide.
+- Each account now moves the mouse its own way, and the agent no longer uses the old Reddit layout at all.
 
 ## New accounts fill in their own Reddit name (new — 25 Dec, agent)
 - An account added without its Reddit username now picks it up from the page during its first warm-up session — nothing extra is opened.
