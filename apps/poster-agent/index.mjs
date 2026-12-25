@@ -30,6 +30,7 @@ import { adsPowerInventory, adsPowerProxyMap, envDryRunDefault, idleSleepMinutes
 import { runPlan } from './reddit/executor.mjs';
 import { WARMUP_TYPES, COMMENT_TYPES, LEAD_TYPES, FIRST_VISIT_TYPES } from './reddit/actions.mjs';
 import { readRecentCommunities } from './reddit/shortcuts.mjs';
+import { readLoggedInUser, pickLoggedInUser } from './reddit/comment-new.mjs';
 import { composeApproachPlan, describePlan } from './reddit/plan.mjs';
 import { autoHandleDialogs, deepQueryHandle, CancelledError, HumanCheckError, humanClickHandle, typeChar, quietInspector } from './reddit/helpers.mjs';
 import { postToShopify } from './shopify/post.mjs';
@@ -918,6 +919,15 @@ async function runWarmupSession({ wsEndpoint, job, jc }) {
     // A warm-up visits communities all session, so it is what changes Recent
     // most. Same reading the posting path takes — see writeRecentSnapshot.
     await store.writeRecentSnapshot(job.accountId, await readRecentCommunities(page));
+    // An account added without its Reddit username: read it off the page the
+    // session is already on (<shreddit-app logged-in-username>) — no extra page,
+    // no visit to the profile. ONCE per account: the account doc is checked
+    // first (sessions queued before the name was saved carry none), and once a
+    // name is saved every later job carries it, so this never runs again.
+    if (!job.expectedUsername && !(await store.usernameOf(job.accountId))) {
+      const { who } = pickLoggedInUser(await readLoggedInUser(page), '');
+      if (who && (await store.fillUsernameIfBlank(job.accountId, who))) log(`username: recorded u/${who} from the open page (the account had none).`);
+    }
     if (jc.botCheck) await store.saveBotCheck(jc.ref, await runBotCheck(browser, 'after', { log, returnTo: page }));
     if (jc.botCheck && botLabUrl()) await store.saveBotCheck(jc.ref, await runBotCheck(browser, 'lab', { log, returnTo: page }));
 

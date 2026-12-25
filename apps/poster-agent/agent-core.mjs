@@ -697,6 +697,30 @@ export function createStore({ db, FieldValue, Timestamp }) {
         .catch(() => {});
     },
 
+    /** The username the account has NOW (jobs queued earlier carry none). */
+    async usernameOf(accountId) {
+      if (!accountId) return '';
+      const snap = await accountRef(accountId).get().catch(() => null);
+      return String(snap?.get('username') || '').trim();
+    },
+
+    /** Record the Reddit username the profile is signed in as, read from a page
+     *  the session already had open. Only fills a BLANK username — never changes
+     *  one somebody set, since that one is the wrong-account safeguard. */
+    async fillUsernameIfBlank(accountId, who) {
+      const name = String(who || '').trim().replace(/^\/?u\//i, '');
+      if (!accountId || !/^[A-Za-z0-9_-]{3,20}$/.test(name)) return false;
+      const ref = accountRef(accountId);
+      return db
+        .runTransaction(async (tx) => {
+          const snap = await tx.get(ref);
+          if (!snap.exists || String(snap.get('username') || '').trim()) return false;
+          tx.update(ref, { username: name, usernameSeenAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+          return true;
+        })
+        .catch(() => false);
+    },
+
     async writeJoinedSnapshot(accountId, subs) {
       const clean = [...new Set((subs || []).map((s) => String(s).toLowerCase()).filter(Boolean))];
       if (!clean.length) return;

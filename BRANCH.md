@@ -1,6 +1,11 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-24 (evening) · everything below is **in production** (main = this note's commit after today's ship). The 24 Dec and 22 Dec agent changes, and the 20 Dec ones, need UPDATE.bat on the server._
+_Last updated 2026-12-25 · everything below is **in production** (main = this note's commit after today's ship). The 25 Dec, 24 Dec, 22 Dec and 20 Dec agent changes need UPDATE.bat on the server._
+
+
+## New accounts fill in their own Reddit name (new — 25 Dec, agent)
+- An account added without its Reddit username now picks it up from the page during its first warm-up session — nothing extra is opened.
+- It happens once per account. After that the name is known and the usual "is this the right account" check is back on.
 
 
 ## Warm-up comments sound like a fan, not a writer (new — 24 Dec, Engage)
