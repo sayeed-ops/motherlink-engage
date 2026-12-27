@@ -29,6 +29,7 @@ import {
   deepQueryCommunityLink,
 } from './helpers.mjs';
 import { openSubreddit } from './browse.mjs';
+import { passAgeGate } from './age-gate.mjs';
 import { blocksJoin, judgeCommunity, readCommunityFacts } from './community-check.mjs';
 import { findCommunityBySearch, SEARCH_SCOPE } from './search.mjs';
 
@@ -185,6 +186,9 @@ export async function openPostSubreddit(page, _step, ctx) {
       return { ok: true, skipped: true, reason: 'did-not-land', subreddit: sub };
     }
 
+    if ((await passAgeGate(page, ctx.log)) === 'blocked') {
+      return { ok: true, skipped: true, reason: 'age-gated', subreddit: sub };
+    }
     ctx.log(`open_post_subreddit: followed the post through to r/${sub}.`);
     return { ok: true, via: 'post-header', subreddit: sub };
   } catch (e) {
@@ -208,6 +212,37 @@ const TITLE_LINKS = ['a[slot="title"]', 'a[data-click-id="body"]', 'h3 a'];
  *  (see TITLE_LINKS), and an ad is never something to open. */
 async function feedCards(page) {
   return page.$$('shreddit-post:not([post-type="crosspost"]):not([promoted])').catch(() => []);
+}
+
+/** The community whose FEED we are standing on (/r/x, /r/x/hot/, …), or '' on
+ *  home, popular, search or a thread. */
+async function communityFeedHere(page) {
+  const path = await page.evaluate(() => location.pathname).catch(() => '');
+  const m = /^\/r\/([^/]+)\/?(?:(?:hot|new|top|rising|best)\/?)?$/i.exec(path || '');
+  return m ? m[1].toLowerCase() : '';
+}
+
+/** Cards that belong to `sub` — every shreddit-post carries its own community
+ *  as `subreddit-name` (REDDIT-DOM.md). On a community page the DOM can hold
+ *  posts from ELSEWHERE (seen 27 Dec 2026 on gambling communities reached by a
+ *  direct visit: the "feed" was r/todayilearned, r/travel, r/SideHustleGold…),
+ *  and opening one of those walked the session out of the community it was
+ *  meant to join. */
+async function cardsOf(cards, sub) {
+  const out = [];
+  for (const c of cards) {
+    const name = await c.evaluate((el) => (el.getAttribute('subreddit-name') || '').toLowerCase()).catch(() => '');
+    if (name === sub) out.push(c);
+  }
+  return out;
+}
+
+/** Does the page show at least one post from `sub`'s own feed? */
+export async function communityPostsVisible(page, sub) {
+  const s = String(sub || '').toLowerCase();
+  return page
+    .evaluate((n) => [...document.querySelectorAll('shreddit-post')].some((el) => (el.getAttribute('subreddit-name') || '').toLowerCase() === n), s)
+    .catch(() => false);
 }
 
 async function titleLinkWithin(card) {
@@ -249,15 +284,28 @@ export async function openFeedPost(page, step, ctx) {
 
     await waitForDeepVisible(page, ['shreddit-post'], 12000);
 
+    // On a community's feed, only that community's own posts count. Anywhere
+    // else (home, popular) any post will do.
+    const here = await communityFeedHere(page);
+    const pick = async () => {
+      const all = await feedCards(page);
+      return here ? cardsOf(all, here) : all;
+    };
+
     // Scroll until enough cards exist to satisfy the window, or the budget goes.
-    let cards = await feedCards(page);
+    let cards = await pick();
     for (let i = 0; i < maxScrolls && cards.length <= minIndex && Date.now() < deadline; i++) {
       await humanScroll(page, { steps: rand(1, 3), distance: [400, 900] });
       await humanPause();
-      cards = await feedCards(page);
+      cards = await pick();
     }
 
     if (!cards.length) {
+      const others = here ? (await feedCards(page)).length : 0;
+      if (others) {
+        ctx.log(`open_feed_post: r/${here} shows no posts of its own (${others} from other communities) — skipping, not wandering off.`);
+        return { ok: true, skipped: true, reason: 'no-community-posts', detail: `r/${here}: ${others} posts from elsewhere` };
+      }
       ctx.log('open_feed_post: no posts in this feed — skipping.');
       return { ok: true, skipped: true, reason: 'empty-feed' };
     }
@@ -307,6 +355,9 @@ export async function openFeedPost(page, step, ctx) {
       return { ok: true, skipped: true, reason: 'did-not-open', detail: path ? `ended up at ${path}${wentBack ? ', went back' : ''}` : '' };
     }
 
+    if ((await passAgeGate(page, ctx.log)) === 'blocked') {
+      return { ok: true, skipped: true, reason: 'age-gated' };
+    }
     ctx.log(`open_feed_post: opened the post at position ${index + 1} of ${cards.length}.`);
     return { ok: true, via: 'feed', scrolls: index };
   } catch (e) {
@@ -390,6 +441,7 @@ export async function searchKeyword(page, step, ctx) {
       if (found) {
         const via = NAME[found];
         ctx.log(`search_keyword: found r/${sub} by searching "${keyword}" (${via}).`);
+        if ((await passAgeGate(page, ctx.log)) === 'blocked') return { ok: true, skipped: true, reason: 'age-gated', subreddit: sub };
         await waitForDeepVisible(page, ['shreddit-post'], 12000);
         // plannedVia only when it turned up somewhere other than planned.
         return { ok: true, via, subreddit: sub, ...(via === planned ? {} : { plannedVia: planned }) };
@@ -404,6 +456,7 @@ export async function searchKeyword(page, step, ctx) {
       const byName = await findCommunityBySearch(page, sub, sub, { start: 'typeahead', log: ctx.log }).catch(() => null);
       if (byName) {
         ctx.log(`search_keyword: reached r/${sub} by searching its name (${NAME[byName]}).`);
+        if ((await passAgeGate(page, ctx.log)) === 'blocked') return { ok: true, skipped: true, reason: 'age-gated', subreddit: sub };
         await waitForDeepVisible(page, ['shreddit-post'], 12000);
         return { ok: true, via: 'name-search', subreddit: sub, plannedVia: planned };
       }
@@ -426,6 +479,10 @@ export async function searchKeyword(page, step, ctx) {
     // see the note in WARMUP-COMMENT-KARMA/WARMUP-FOLLOWING on why a keyword
     // pairing that never lands is worth fixing at the source instead.
     const byName = await openSubreddit(page, { params: { subreddit: sub, sort: 'hot' } }, ctx).catch(() => null);
+    if (byName && byName.ageGate === 'blocked') {
+      ctx.log(`search_keyword: r/${sub} is age-gated and Reddit will not show it — not reached.`);
+      return { ok: true, skipped: true, reason: 'age-gated', subreddit: sub };
+    }
     if (byName && (await onSub(page, sub))) {
       // Let the arrival SETTLE before handing back. Without this the next step
       // started while a navigation was still in flight and died with "Execution
@@ -434,6 +491,13 @@ export async function searchKeyword(page, step, ctx) {
       // only reached after a search that has already bounced the page around.
       await waitForDeepVisible(page, ['shreddit-post'], 12000).catch(() => {});
       await sleep(rand(800, 1800));
+      // The address alone is not arrival. Gambling communities reached this way
+      // showed posts from OTHER communities instead of their own feed (27 Dec
+      // 2026); count the leg as not reached so the trace says so.
+      if (!(await communityPostsVisible(page, sub))) {
+        ctx.log(`search_keyword: at r/${sub} by address, but none of its own posts are showing — not reached.`);
+        return { ok: true, skipped: true, reason: 'feed-not-shown', subreddit: sub, plannedVia: String(p.via || 'typeahead') };
+      }
       return { ok: true, via: 'name-fallback', subreddit: sub, plannedVia: String(p.via || 'typeahead') };
     }
 

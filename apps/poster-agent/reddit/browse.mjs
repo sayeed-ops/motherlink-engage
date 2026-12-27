@@ -38,6 +38,7 @@ import {
   withTimeout,
 } from './helpers.mjs';
 import { findCommunityBySearch } from './search.mjs';
+import { passAgeGate } from './age-gate.mjs';
 
 export function subredditFromUrl(url) {
   const m = String(url || '').match(/\/r\/([A-Za-z0-9_]+)/);
@@ -90,11 +91,14 @@ export async function openSubreddit(page, step, ctx) {
   ctx.log(`open_subreddit: ${url}`);
   await gotoWithRetry(page, url, ctx.log);
   await sleep(rand(1500, 3200));
+  // 18+ birthday gate (gambling communities): confirm as an adult would, or
+  // learn that Reddit will bounce us Home — see age-gate.mjs.
+  const ageGate = await passAgeGate(page, ctx.log);
   if (!(await onSubreddit(page, subreddit))) {
     throw new Error(`ABORT: could not land on r/${subreddit}.`);
   }
   await waitForDeepVisible(page, ['shreddit-post'], 12000);
-  return { ok: true, subreddit, sort, via: 'direct' };
+  return { ok: true, subreddit, sort, via: 'direct', ...(ageGate === 'none' ? {} : { ageGate }) };
 }
 
 // --- search_subreddit ----------------------------------------------------
@@ -141,15 +145,23 @@ export async function searchSubreddit(page, step, ctx) {
     );
     // plannedVia rides into the TRACE only when the plan aimed somewhere else,
     // so "via communities" never reads the same as a recovery.
-    return finishSearch(page, subreddit, sort, via, via === planned ? '' : planned);
+    return finishSearch(page, subreddit, sort, via, via === planned ? '' : planned, ctx.log);
   }
 
   ctx.log(`search_subreddit: the search did not surface r/${subreddit} — falling back to a direct visit.`);
   await openSubreddit(page, { params: { subreddit, sort } }, ctx);
-  return { ok: true, subreddit, sort, via: 'direct-fallback', plannedVia: planned };
+  // Address is not arrival: record whether the community's OWN posts showed
+  // (gambling communities reached directly showed other communities' posts, 27
+  // Dec 2026). Not a failure — posting needs only the URL — but the warm-up
+  // steps after this key off it, and the trace should say it.
+  const feedShown = await page
+    .evaluate((n) => [...document.querySelectorAll('shreddit-post')].some((el) => (el.getAttribute('subreddit-name') || '').toLowerCase() === n), subreddit.toLowerCase())
+    .catch(() => false);
+  if (!feedShown) ctx.log(`search_subreddit: at r/${subreddit} by address, but none of its own posts are showing.`);
+  return { ok: true, subreddit, sort, via: 'direct-fallback', plannedVia: planned, ...(feedShown ? {} : { feedShown: false }) };
 }
 
-export async function finishSearch(page, subreddit, sort, via, plannedVia = '') {
+export async function finishSearch(page, subreddit, sort, via, plannedVia = '', log = () => {}) {
   // Sorting is a normal click on the sub's own sort tabs; the URL is the same
   // thing that click produces.
   if (sort !== 'hot') {
@@ -157,8 +169,9 @@ export async function finishSearch(page, subreddit, sort, via, plannedVia = '') 
     await gotoWithRetry(page, subredditUrl(subreddit, sort));
     await sleep(rand(1200, 2600));
   }
+  const ageGate = await passAgeGate(page, log);
   await waitForDeepVisible(page, ['shreddit-post'], 12000);
-  return { ok: true, subreddit, sort, via, ...(plannedVia ? { plannedVia } : {}) };
+  return { ok: true, subreddit, sort, via, ...(plannedVia ? { plannedVia } : {}), ...(ageGate === 'none' ? {} : { ageGate }) };
 }
 
 // --- scroll_feed ---------------------------------------------------------
