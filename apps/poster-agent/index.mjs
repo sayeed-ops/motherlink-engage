@@ -331,6 +331,7 @@ async function postViaNewReddit({ wsEndpoint, job, allow = null, jc }) {
   const log = jc.log;
   const browser = await quietInspector(await puppeteer.connect({ browserWSEndpoint: wsEndpoint, defaultViewport: null, protocolTimeout: 120000 }));
   let page = null;
+  let ageGate = null; // read in finally, so declared out here
   try {
     // This job's Reddit tab — never whatever happened to be first (tabs.mjs).
     page = await openTaskTab(browser, { profileId: jc?.job?.adsPowerProfileId ?? 'unknown-profile', platform: 'reddit', log });
@@ -354,7 +355,9 @@ async function postViaNewReddit({ wsEndpoint, job, allow = null, jc }) {
     }
     page.setDefaultTimeout(30000);
     page.setDefaultNavigationTimeout(45000);
+    ageGate = await ageGateState(job, log);
     const ctx = {
+      ageGate,
       threadUrl: job.threadUrl,
       redditPostId: job.redditPostId,
       subreddit: job.subreddit,
@@ -420,6 +423,7 @@ async function postViaNewReddit({ wsEndpoint, job, allow = null, jc }) {
       jc.setStage('browsing first');
       log(`browse lead: ${lead.length} step(s) — ${lead.map((s) => s.type).join(' → ')}`);
       const leadCtx = {
+        ageGate,
         subreddit: '',
         expectedUsername: job.expectedUsername || '',
         get dryRun() {
@@ -466,6 +470,7 @@ async function postViaNewReddit({ wsEndpoint, job, allow = null, jc }) {
     if (!e?.humanCheck) jc.failureEvidence = await captureFailureEvidence(page);
     throw e;
   } finally {
+    if (ageGate) await recordAgeGate(job, ageGate, log);
     browser.disconnect();
   }
 }
@@ -512,9 +517,34 @@ async function haltForHumanCheck(jc, job, e) {
  * Never fails the session: the job carries on and the operator decides.
  * Returns the flags newly raised.
  */
+/** Per-job state for Reddit's 18+ birthday gate (reddit/age-gate.mjs). An
+ *  account already flagged "Age check needed" never clicks Yes, Confirm again. */
+async function ageGateState(job, log) {
+  const noClick = await store.healthFlagActive(job.accountId, 'ageCheck').catch(() => false);
+  if (noClick) log('age gate: this account is flagged "Age check needed" — it will back out of any 18+ gate instead of confirming.');
+  return { noClick, hit: null, confirmed: false };
+}
+
+/** The click on Yes, Confirm led somewhere other than the community: flag THIS
+ *  account (no other account is affected). Never throws. */
+async function recordAgeGate(job, state, log) {
+  if (!state || !state.hit) return false;
+  try {
+    const h = state.hit;
+    const text = `After "Yes, Confirm" on the 18+ birthday check${h.community ? ` in r/${h.community}` : ''}: ${h.reason}. The agent backed out to Home and will not confirm again on this account.`;
+    const fresh = await store.raiseHealthFlag(job.accountId, 'ageCheck', text, h.atMs || Date.now());
+    log(`health: ⚠ ${text}${fresh ? ' Flagged "Age check needed".' : ''}`);
+    return fresh;
+  } catch (e) {
+    log(`health: could not save the age-check flag — ${e.message}`);
+    return false;
+  }
+}
+
 async function recordHealth({ page, job, jc, ctx, log }) {
   const raised = [];
   const now = Date.now();
+  if (await recordAgeGate(job, ctx.ageGate, log)) raised.push('ageCheck');
   try {
     const banner = (ctx.profileResult && ctx.profileResult.banner) || (await readBanBanner(page));
     if (banner && (await store.raiseHealthFlag(job.accountId, 'banBanner', banner.text, now))) {
@@ -605,6 +635,7 @@ async function runWarmupSession({ wsEndpoint, job, jc }) {
     if (jc.botCheck) await store.saveBotCheck(jc.ref, await runBotCheck(browser, 'before', { log, returnTo: page }));
 
     const ctx = {
+      ageGate: await ageGateState(job, log),
       subreddit: job.subreddit || '',
       expectedUsername: job.expectedUsername || '',
       // Communities this account will comment in: the only ones the commenting

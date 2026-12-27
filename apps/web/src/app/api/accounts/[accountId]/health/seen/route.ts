@@ -5,7 +5,7 @@ import { withAuth, badRequest } from '@/server/route';
 import { adminDb } from '@/server/admin';
 import { healthFlagsOf, isHealthKey } from '@/modules/accounts/health';
 
-// POST /api/accounts/:accountId/health/seen  { key: 'shadowban' | 'banBanner' }
+// POST /api/accounts/:accountId/health/seen  { key: 'shadowban' | 'banBanner' | 'ageCheck' }
 //
 // "I have seen this flag." Turns the loud red badge into a quiet one. The flag
 // itself stays up (and so does its category) — only a later healthy check or

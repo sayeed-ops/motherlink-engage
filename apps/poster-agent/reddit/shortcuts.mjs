@@ -217,7 +217,7 @@ export async function enterSubreddit(page, step, ctx) {
 
   if (landed) {
     ctx.log(`enter_subreddit: reached r/${subreddit} from ${ENTRY_LOG[via]}.`);
-    return finishSearch(page, subreddit, sort, via, '', ctx && ctx.log);
+    return finishSearch(page, subreddit, sort, via, '', ctx);
   }
 
   ctx.log(`enter_subreddit: searching for r/${subreddit} instead.`);

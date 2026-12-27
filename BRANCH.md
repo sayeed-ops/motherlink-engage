@@ -7,6 +7,8 @@ _Last updated 2026-12-28 · everything below is **in production** (main = this n
 - Gambling communities (blackjack, casino, gambling, sportsgambling…) open behind Reddit's 18+ "Confirm your birthday" check. Without an answer, Reddit sends the browser to the Home feed after six seconds, and the session carried on from a random home-feed post — about 1 in 8 planned joins was skipped this way.
 - The agent now clicks "Yes, Confirm" on that check, as an adult would. It never changes the birthday. If Reddit still will not show the community, that part of the session is marked "age-gated" and skipped.
 - On a community page the agent only opens that community's own posts, and a community reached by typing its address only counts as reached when its own posts show.
+- After "Yes, Confirm" the agent checks that it is still in the same tab and the same community, and that the community's posts show. If anything else happens — an ID or age-verification step, a new tab, another website, or nothing settling — it closes the extra tabs, goes back Home and ends that part of the session.
+- That account then gets a new red flag, **Age check needed** (with a Seen button and its own category), and never confirms again — when it meets the check it simply goes Home. Other accounts are not affected. One confirmation covers every gated community for an account.
 
 ## Cancelled items are hidden in the activity list (new — 27 Dec, Engage)
 - The activity list no longer fills up with cancelled items after the autopilot is switched off or replanned.

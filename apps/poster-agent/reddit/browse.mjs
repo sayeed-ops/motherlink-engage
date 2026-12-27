@@ -93,7 +93,12 @@ export async function openSubreddit(page, step, ctx) {
   await sleep(rand(1500, 3200));
   // 18+ birthday gate (gambling communities): confirm as an adult would, or
   // learn that Reddit will bounce us Home — see age-gate.mjs.
-  const ageGate = await passAgeGate(page, ctx.log);
+  const ageGate = await passAgeGate(page, ctx);
+  if (ageGate === 'blocked') {
+    // Gated and not passed (or backed out to Home): say so, don't call it
+    // "could not land".
+    return { ok: true, skipped: true, reason: 'age-gated', subreddit, sort, ageGate };
+  }
   if (!(await onSubreddit(page, subreddit))) {
     throw new Error(`ABORT: could not land on r/${subreddit}.`);
   }
@@ -145,11 +150,12 @@ export async function searchSubreddit(page, step, ctx) {
     );
     // plannedVia rides into the TRACE only when the plan aimed somewhere else,
     // so "via communities" never reads the same as a recovery.
-    return finishSearch(page, subreddit, sort, via, via === planned ? '' : planned, ctx.log);
+    return finishSearch(page, subreddit, sort, via, via === planned ? '' : planned, ctx);
   }
 
   ctx.log(`search_subreddit: the search did not surface r/${subreddit} — falling back to a direct visit.`);
-  await openSubreddit(page, { params: { subreddit, sort } }, ctx);
+  const direct = await openSubreddit(page, { params: { subreddit, sort } }, ctx);
+  if (direct && direct.reason === 'age-gated') return { ...direct, via: 'direct-fallback', plannedVia: planned };
   // Address is not arrival: record whether the community's OWN posts showed
   // (gambling communities reached directly showed other communities' posts, 27
   // Dec 2026). Not a failure — posting needs only the URL — but the warm-up
@@ -161,7 +167,7 @@ export async function searchSubreddit(page, step, ctx) {
   return { ok: true, subreddit, sort, via: 'direct-fallback', plannedVia: planned, ...(feedShown ? {} : { feedShown: false }) };
 }
 
-export async function finishSearch(page, subreddit, sort, via, plannedVia = '', log = () => {}) {
+export async function finishSearch(page, subreddit, sort, via, plannedVia = '', gateCtx = null) {
   // Sorting is a normal click on the sub's own sort tabs; the URL is the same
   // thing that click produces.
   if (sort !== 'hot') {
@@ -169,7 +175,7 @@ export async function finishSearch(page, subreddit, sort, via, plannedVia = '', 
     await gotoWithRetry(page, subredditUrl(subreddit, sort));
     await sleep(rand(1200, 2600));
   }
-  const ageGate = await passAgeGate(page, log);
+  const ageGate = await passAgeGate(page, gateCtx);
   await waitForDeepVisible(page, ['shreddit-post'], 12000);
   return { ok: true, subreddit, sort, via, ...(plannedVia ? { plannedVia } : {}), ...(ageGate === 'none' ? {} : { ageGate }) };
 }

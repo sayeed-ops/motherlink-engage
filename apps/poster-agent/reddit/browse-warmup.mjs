@@ -186,7 +186,7 @@ export async function openPostSubreddit(page, _step, ctx) {
       return { ok: true, skipped: true, reason: 'did-not-land', subreddit: sub };
     }
 
-    if ((await passAgeGate(page, ctx.log)) === 'blocked') {
+    if ((await passAgeGate(page, ctx)) === 'blocked') {
       return { ok: true, skipped: true, reason: 'age-gated', subreddit: sub };
     }
     ctx.log(`open_post_subreddit: followed the post through to r/${sub}.`);
@@ -355,7 +355,7 @@ export async function openFeedPost(page, step, ctx) {
       return { ok: true, skipped: true, reason: 'did-not-open', detail: path ? `ended up at ${path}${wentBack ? ', went back' : ''}` : '' };
     }
 
-    if ((await passAgeGate(page, ctx.log)) === 'blocked') {
+    if ((await passAgeGate(page, ctx)) === 'blocked') {
       return { ok: true, skipped: true, reason: 'age-gated' };
     }
     ctx.log(`open_feed_post: opened the post at position ${index + 1} of ${cards.length}.`);
@@ -441,7 +441,7 @@ export async function searchKeyword(page, step, ctx) {
       if (found) {
         const via = NAME[found];
         ctx.log(`search_keyword: found r/${sub} by searching "${keyword}" (${via}).`);
-        if ((await passAgeGate(page, ctx.log)) === 'blocked') return { ok: true, skipped: true, reason: 'age-gated', subreddit: sub };
+        if ((await passAgeGate(page, ctx)) === 'blocked') return { ok: true, skipped: true, reason: 'age-gated', subreddit: sub };
         await waitForDeepVisible(page, ['shreddit-post'], 12000);
         // plannedVia only when it turned up somewhere other than planned.
         return { ok: true, via, subreddit: sub, ...(via === planned ? {} : { plannedVia: planned }) };
@@ -456,7 +456,7 @@ export async function searchKeyword(page, step, ctx) {
       const byName = await findCommunityBySearch(page, sub, sub, { start: 'typeahead', log: ctx.log }).catch(() => null);
       if (byName) {
         ctx.log(`search_keyword: reached r/${sub} by searching its name (${NAME[byName]}).`);
-        if ((await passAgeGate(page, ctx.log)) === 'blocked') return { ok: true, skipped: true, reason: 'age-gated', subreddit: sub };
+        if ((await passAgeGate(page, ctx)) === 'blocked') return { ok: true, skipped: true, reason: 'age-gated', subreddit: sub };
         await waitForDeepVisible(page, ['shreddit-post'], 12000);
         return { ok: true, via: 'name-search', subreddit: sub, plannedVia: planned };
       }
@@ -479,7 +479,7 @@ export async function searchKeyword(page, step, ctx) {
     // see the note in WARMUP-COMMENT-KARMA/WARMUP-FOLLOWING on why a keyword
     // pairing that never lands is worth fixing at the source instead.
     const byName = await openSubreddit(page, { params: { subreddit: sub, sort: 'hot' } }, ctx).catch(() => null);
-    if (byName && byName.ageGate === 'blocked') {
+    if (byName && (byName.ageGate === 'blocked' || byName.reason === 'age-gated')) {
       ctx.log(`search_keyword: r/${sub} is age-gated and Reddit will not show it — not reached.`);
       return { ok: true, skipped: true, reason: 'age-gated', subreddit: sub };
     }

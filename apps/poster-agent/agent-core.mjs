@@ -749,7 +749,7 @@ export function createStore({ db, FieldValue, Timestamp }) {
     },
 
     /**
-     * Raise a health flag on the account: 'shadowban' or 'banBanner'. The first
+     * Raise a health flag on the account: 'shadowban', 'banBanner' or 'ageCheck'. The first
      * time (or the first time after it cleared) it is NEW — Engage shows a red
      * badge until someone clicks Seen; after that it is a quiet flag. The account
      * also goes into a category so the list can be filtered by it. Nothing is
@@ -761,7 +761,8 @@ export function createStore({ db, FieldValue, Timestamp }) {
       if (!snap.exists) return false;
       const cur = (snap.get('health') || {})[key];
       const fresh = !cur || cur.active !== true;
-      const cat = key === 'shadowban' ? ['Likely shadowbanned', 'amber'] : ['Ban banner', 'red'];
+      const cat =
+        key === 'shadowban' ? ['Likely shadowbanned', 'amber'] : key === 'ageCheck' ? ['Age check needed', 'purple'] : ['Ban banner', 'red'];
       const catId = await this.categoryIdByName(cat[0], cat[1]).catch(() => null);
       await ref.update({
         [`health.${key}`]: {
@@ -777,6 +778,13 @@ export function createStore({ db, FieldValue, Timestamp }) {
         updatedAt: FieldValue.serverTimestamp(),
       });
       return fresh;
+    },
+
+    /** Is this health flag up on the account right now? */
+    async healthFlagActive(accountId, key) {
+      const snap = await accountRef(accountId).get();
+      const f = snap.exists ? (snap.get('health') || {})[key] : null;
+      return !!(f && f.active === true);
     },
 
     /** Is the ban banner up with its inbox message not yet read? */
