@@ -369,7 +369,7 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
   const accounts = useMemo(() => [...new Map(rows.map((r) => [r.accountId, r.accountLabel])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [rows]);
   const projects = useMemo(() => [...new Map(rows.filter((r) => r.projectId).map((r) => [r.projectId, r.projectName])).entries()], [rows]);
 
-  const shown = useMemo(() => {
+  const matching = useMemo(() => {
     const today = now ? startOfDay(now) : 0;
     const from = range === 'today' ? today : range === 'yesterday' ? today - 86_400_000 : range === '7' ? now - 7 * 86_400_000 : range === '30' ? now - 30 * 86_400_000 : 0;
     const to = range === 'yesterday' ? today : Infinity;
@@ -382,12 +382,23 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
         (!account || r.accountId === account) &&
         (!types.length || types.includes(r.type)) &&
         (!origin || r.origin === origin) &&
-        (!status || r.status === status) &&
         (!project || r.projectId === project) &&
         (!joins || (joins === 'open' ? openJoins(r).length > 0 : (r.joinIssues ?? []).length > 0)) &&
         (r.status === 'planned' || (r.atMs >= from && r.atMs < to)),
     );
-  }, [rows, now, range, upcoming, account, types, origin, status, project, joins, code]);
+  }, [rows, now, range, upcoming, account, types, origin, project, joins, code]);
+
+  // Cancelled items (autopilot replans, switched-off accounts) are noise in the
+  // everyday view: hidden unless the status filter asks for them by name. A
+  // typed code still finds one.
+  const shown = useMemo(
+    () => (code.trim() ? matching : matching.filter((r) => (status ? r.status === status : r.status !== 'cancelled'))),
+    [matching, status, code],
+  );
+  const hiddenCancelled = useMemo(
+    () => (status || code.trim() ? 0 : matching.filter((r) => r.status === 'cancelled').length),
+    [matching, status, code],
+  );
 
   const summary = useMemo(() => {
     const by = (f: (r: ActivityRow) => boolean) => shown.filter(f).length;
@@ -448,7 +459,7 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
           <option value="project">Project</option>
         </select>
         <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
-          <option value="">Any status</option>
+          <option value="">All except cancelled</option>
           {(Object.keys(STATUS_LABEL) as ActivityStatus[]).map((s) => (
             <option key={s} value={s}>
               {STATUS_LABEL[s]}
@@ -539,8 +550,17 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
             </div>
           )}
           <p className="small text-dim" style={{ margin: 0 }}>
-            {summary.total} item{summary.total === 1 ? '' : 's'} · {summary.done} done · {summary.failed} failed · {summary.cancelled} cancelled ·{' '}
+            {summary.total} item{summary.total === 1 ? '' : 's'} · {summary.done} done · {summary.failed} failed ·{' '}
+            {status === 'cancelled' ? `${summary.cancelled} cancelled · ` : ''}
             {summary.sessions} browsing sessions · {summary.warmupComments} warm-up comments · {summary.projectComments} project comments posted
+            {hiddenCancelled > 0 && (
+              <>
+                {' · '}
+                <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '0 4px' }} onClick={() => setStatus('cancelled')}>
+                  {hiddenCancelled} cancelled hidden — show
+                </button>
+              </>
+            )}
             {summary.failedJoins > 0 && (
               <>
                 {' · '}

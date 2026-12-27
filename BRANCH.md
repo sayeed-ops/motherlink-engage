@@ -1,7 +1,11 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-26 · everything below is **in production** (main = this note's commit after today's ship). The 25 Dec, 24 Dec, 22 Dec and 20 Dec agent changes need UPDATE.bat on the server. The account health check is **on for every account** once the server is updated._
+_Last updated 2026-12-27 · everything below is **in production** (main = this note's commit after today's ship). The 25 Dec, 24 Dec, 22 Dec and 20 Dec agent changes need UPDATE.bat on the server. The account health check is **on for every account** once the server is updated._
 
+
+## Cancelled items are hidden in the activity list (new — 27 Dec, Engage)
+- The activity list no longer fills up with cancelled items after the autopilot is switched off or replanned.
+- Pick **cancelled** in the status filter to see them, or click "cancelled hidden — show" in the summary line. Searching by an item's code still finds it.
 
 ## Project replies read more like a member, and can be fact-checked (new — 26 Dec, Engage)
 - Project replies now follow the same lessons as warm-up comments: no "it's not X, it's Y" phrasing, no tidy summing-up line, and the plainer version is preferred over the polished one.
