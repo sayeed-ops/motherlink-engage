@@ -58,6 +58,19 @@ export interface AgentStatus {
   slots: number;
   /** One short phrase for a status chip. */
   activity: string;
+  /** The agent's own code version (short commit), '' from an agent too old to say. */
+  version: string;
+  /** Self-update (apps/poster-agent/updater.mjs): what it last did. */
+  update: AgentUpdate | null;
+}
+
+export interface AgentUpdate {
+  /** 'waiting' (for running jobs) | 'installing' | 'restarting' | 'installed' | 'failed' | 'rolled-back' */
+  state: string;
+  /** Short commit it is about. */
+  target: string;
+  message: string;
+  atMs: number;
 }
 
 /** The agent stamps agents/agent every ~5s (including while posting). Older than
@@ -148,5 +161,15 @@ export function readAgentStatus(
     activity = 'idle';
   }
 
-  return { online, asleep, waking, busy: running.length > 0, queued, current, running, slots, activity };
+  const version = str((agent?.version as Record<string, unknown> | undefined)?.sha).slice(0, 7);
+  const u = agent?.update as Record<string, unknown> | undefined;
+  const update: AgentUpdate | null = u && str(u.state)
+    ? { state: str(u.state), target: str(u.target).slice(0, 7), message: str(u.message), atMs: num(u.atMs) }
+    : null;
+  // Waiting to update is worth saying in the chip: it is why nothing new starts.
+  if (online && update && (update.state === 'waiting' || update.state === 'installing')) {
+    activity += update.state === 'waiting' ? ' · updating once these finish (no new jobs meanwhile)' : ' · installing an update';
+  }
+
+  return { online, asleep, waking, busy: running.length > 0, queued, current, running, slots, activity, version, update };
 }

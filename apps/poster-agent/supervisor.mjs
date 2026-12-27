@@ -17,9 +17,9 @@
 
 import { createServer } from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
-import { existsSync, writeFileSync, unlinkSync, mkdirSync } from 'node:fs';
+import { existsSync, writeFileSync, unlinkSync, mkdirSync, readFileSync, readdirSync, statSync, cpSync, renameSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { homedir, platform } from 'node:os';
 
 const AGENT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -85,8 +85,90 @@ function splitLines(buf) {
   return buf.toString('utf8').split(/\r?\n/).filter((l) => l.length > 0);
 }
 
+// ---- Self-update fallback (updater.mjs installs; this undoes) ----
+//
+// After an update the agent leaves .update-verify.json. If the new agent exits
+// within VERIFY_MS of starting, put ../poster-agent-prev back, mark that commit
+// "skip" (.update-skip.json — the agent reports it to Engage and never retries
+// it), and start the earlier version. Written out here, not imported from
+// updater.mjs, so a broken update cannot break its own fallback.
+const VERIFY_FILE = join(AGENT_DIR, '.update-verify.json');
+const SKIP_FILE = join(AGENT_DIR, '.update-skip.json');
+const PREV_DIR = join(dirname(AGENT_DIR), 'poster-agent-prev');
+const VERIFY_MS = 3 * 60_000;
+let verifying = null; // { sha } while a fresh install is on probation
+let verifyTimer = null;
+
+const readJsonFile = (p) => {
+  try {
+    return JSON.parse(readFileSync(p, 'utf8'));
+  } catch {
+    return null;
+  }
+};
+
+function filesUnder(dir, base = dir, out = []) {
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) {
+      if (name !== 'node_modules') filesUnder(p, base, out);
+    } else out.push(relative(base, p));
+  }
+  return out;
+}
+
+function rollBack(reason) {
+  const v = verifying;
+  verifying = null;
+  if (verifyTimer) clearTimeout(verifyTimer);
+  if (!existsSync(PREV_DIR)) {
+    pushLog(`[panel] update ${v?.sha?.slice(0, 7)} failed (${reason}) but there is no earlier version kept — cannot fall back.`);
+    return false;
+  }
+  try {
+    for (const f of filesUnder(PREV_DIR)) {
+      mkdirSync(dirname(join(AGENT_DIR, f)), { recursive: true });
+      cpSync(join(PREV_DIR, f), join(AGENT_DIR, f), { force: true });
+    }
+    if (existsSync(join(PREV_DIR, 'node_modules'))) {
+      const aside = join(dirname(AGENT_DIR), 'poster-agent-bad-modules');
+      rmSync(aside, { recursive: true, force: true });
+      if (existsSync(join(AGENT_DIR, 'node_modules'))) renameSync(join(AGENT_DIR, 'node_modules'), aside);
+      renameSync(join(PREV_DIR, 'node_modules'), join(AGENT_DIR, 'node_modules'));
+      rmSync(aside, { recursive: true, force: true });
+    }
+    writeFileSync(SKIP_FILE, JSON.stringify({ sha: v?.sha || '', reason, atMs: Date.now() }, null, 1));
+    try {
+      unlinkSync(VERIFY_FILE);
+    } catch {}
+    pushLog(`[panel] ⚠ update ${v?.sha?.slice(0, 7)} ${reason} — the earlier version is back in place; starting it.`);
+    return true;
+  } catch (e) {
+    pushLog(`[panel] ⚠ falling back from ${v?.sha?.slice(0, 7)} failed: ${e.message}`);
+    return false;
+  }
+}
+
 function startChild() {
   if (child) return;
+  // A fresh install on probation?
+  const pendingVerify = readJsonFile(VERIFY_FILE);
+  if (pendingVerify && pendingVerify.broken) {
+    verifying = { sha: pendingVerify.sha };
+    rollBack('broke while being copied in');
+  } else if (pendingVerify && (!verifying || verifying.sha !== pendingVerify.sha)) {
+    verifying = { sha: pendingVerify.sha };
+    if (verifyTimer) clearTimeout(verifyTimer);
+    verifyTimer = setTimeout(() => {
+      if (verifying && verifying.sha === pendingVerify.sha && child) {
+        try {
+          unlinkSync(VERIFY_FILE);
+        } catch {}
+        pushLog(`[panel] update ${pendingVerify.sha.slice(0, 7)} has run ${VERIFY_MS / 60_000} min — keeping it.`);
+        verifying = null;
+      }
+    }, VERIFY_MS);
+  }
   desiredRunning = true;
   const hasEnv = existsSync(join(AGENT_DIR, '.env'));
   const args = hasEnv ? ['--env-file=.env', 'index.mjs'] : ['index.mjs'];
@@ -110,6 +192,29 @@ function startChild() {
     pushLog(`[panel] agent exited (code ${code ?? '—'}, signal ${signal || 'none'}) after ${Math.round(ranMs / 1000)}s`);
     broadcastStatus();
     if (!desiredRunning) return; // explicit stop — stay down
+
+    // Self-update. A NEW install (the verify file names a different commit) is
+    // the agent restarting onto it, not a crash. Otherwise, the commit on
+    // probation died early: fall back.
+    const v = readJsonFile(VERIFY_FILE);
+    const newInstall = v && (!verifying || v.sha !== verifying.sha);
+    if (!newInstall && verifying && ranMs < VERIFY_MS) {
+      if (rollBack(`exited after ${Math.round(ranMs / 1000)}s (code ${code ?? '—'})`)) rapidCrashes = 0;
+    }
+    if (newInstall && code === 75) {
+      // The panel's own file changed: exit, and the server's keep-alive starts
+      // the new panel (which starts the agent) in ~10 s.
+      pushLog('[panel] the update changed the panel too — restarting the panel.');
+      setTimeout(() => process.exit(0), 500);
+      return;
+    }
+    if (newInstall) {
+      pushLog('[panel] agent updated itself — starting the new version.');
+      setTimeout(() => {
+        if (desiredRunning && !child) startChild();
+      }, 1500);
+      return;
+    }
 
     // Crash: auto-restart with backoff, and bail out of a tight crash loop.
     restarts += 1;

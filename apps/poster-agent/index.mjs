@@ -25,6 +25,7 @@ import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import puppeteer from 'puppeteer-core';
 import { createStore, gate, commentGate } from './agent-core.mjs';
 import { captureFailureEvidence } from './failure-evidence.mjs';
+import { createUpdater } from './updater.mjs';
 import { botLabUrl, runBotCheck } from './botcheck.mjs';
 import { adsPowerInventory, adsPowerProxyMap, envDryRunDefault, idleSleepMinutes, ipKeysFromAdsPower, keptAwakeUntilMs, proxyUsersOf, readIpInfo, parseAdsPowerBody, jobKind, jobPlatform, lockKeysFor, PLATFORMS, resolveDryRun, sleepDecision } from './scheduler.mjs';
 import { runPlan } from './reddit/executor.mjs';
@@ -1513,6 +1514,13 @@ async function main() {
     process.exit(1);
   }
 
+  // Self-update (updater.mjs): only where AUTO_UPDATE=1. Never interrupts a job.
+  const updater = createUpdater({
+    log,
+    report: (fields) => db.collection('agents').doc('agent').set(fields, { merge: true }).catch(() => {}),
+  });
+  await updater.startup();
+
   const stopTicker = startAgentTicker();
   let lastPollLog = '';
   let idleSinceMs = Date.now();
@@ -1544,7 +1552,11 @@ async function main() {
         log(`just woke — letting the server settle; first claim in ${Math.ceil(SETTLE_AFTER_BOOT_SEC - uptime())}s.`);
         settleLogged = true;
       }
-      while (running.size < MAX_CONCURRENT && !stopping && !settling) {
+      // New agent code on main: claim nothing new; install once the running
+      // jobs have finished on their own (updater.mjs). Exits on success.
+      const holding = await updater.holdClaims();
+      if (holding) await updater.installIfIdle(running.size);
+      while (running.size < MAX_CONCURRENT && !stopping && !settling && !holding) {
         if (!control.ok) break; // cannot know dry run — claim nothing
         claim = await store.claimNext({
           agentId: AGENT_ID,
@@ -1563,6 +1575,7 @@ async function main() {
       if (claim.notDue) parts.push(`${claim.notDue} scheduled later`);
       if (!profiles.ok) parts.push('AdsPower profiles unknown — not claiming');
       if (!control.ok) parts.push('control unreadable — not claiming');
+      if (holding) parts.push('update waiting — not claiming');
       if (dryRunNow('reddit')) parts.push('[dry-run]');
       const line = `poll — ${parts.join(', ')}`;
       // Only when something changed: with jobs running for minutes, an
@@ -1573,7 +1586,7 @@ async function main() {
 
       // Never sleep while settling: the server was woken for a reason.
       if (SLEEP_WHEN_IDLE && settling) idleSinceMs = Date.now();
-      if (SLEEP_WHEN_IDLE && !settling && control.ok && (await shouldSleep(claim, idleSinceMs))) {
+      if (SLEEP_WHEN_IDLE && !settling && !holding && control.ok && (await shouldSleep(claim, idleSinceMs))) {
         stopTicker();
         await store.markAsleep();
         log('nothing to do — shutting the server down. Engage starts it again when a task is queued.');

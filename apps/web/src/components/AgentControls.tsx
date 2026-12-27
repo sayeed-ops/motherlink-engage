@@ -126,7 +126,14 @@ export default function AgentControls() {
               <span className="text-dim" title={status.current ? `job ${status.current.jobId}` : undefined}>
                 {' '}
                 · {status.activity} · {String(agent?.postedSession ?? 0)} posted this session
+                {status.version ? ` · version ${status.version}` : ''}
               </span>
+              {status.update && (status.update.state === 'failed' || status.update.state === 'rolled-back') ? (
+                <span className="text-warning" title={status.update.message}>
+                  {' '}
+                  · update {status.update.target} {status.update.state === 'failed' ? 'could not be installed' : 'was rolled back'} — still on the earlier version
+                </span>
+              ) : null}
             </span>
           ) : status.waking || status.asleep ? (
             <span className="small">

@@ -1,7 +1,14 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-28 · everything below is **in production** (main = this note's commit after today's ship). The 28 Dec, 25 Dec, 24 Dec, 22 Dec and 20 Dec agent changes need UPDATE.bat on the server. The account health check is **on for every account** once the server is updated._
+_Last updated 2026-12-28 · everything below is **in production** (main = this note's commit after today's ship). Run UPDATE.bat on the server **one last time** — after that the agent updates itself. The 28 Dec, 25 Dec, 24 Dec, 22 Dec and 20 Dec agent changes need UPDATE.bat on the server. The account health check is **on for every account** once the server is updated._
 
+
+## The agent updates itself (new — 28 Dec, agent + Engage, needs UPDATE.bat once)
+- No more opening the server to run UPDATE.bat. Every ten minutes or so the agent checks whether its code on GitHub has changed (changes to Engage alone don't count).
+- When it has, the agent takes no new jobs, lets the running ones finish (nothing is stopped), then installs the new code and restarts itself in about 15 seconds.
+- The earlier version is kept. If the new one will not stay running, the server goes back to the earlier version by itself and does not try that update again.
+- Engage's agent line shows the version the server is running, says when it is waiting to update, and warns if an update could not be installed or was rolled back.
+- This last manual UPDATE.bat also waits for the running jobs to finish before it restarts anything.
 
 ## Gambling communities no longer send warm-ups somewhere else (new — 28 Dec, agent, needs UPDATE.bat)
 - Gambling communities (blackjack, casino, gambling, sportsgambling…) open behind Reddit's 18+ "Confirm your birthday" check. Without an answer, Reddit sends the browser to the Home feed after six seconds, and the session carried on from a random home-feed post — about 1 in 8 planned joins was skipped this way.
