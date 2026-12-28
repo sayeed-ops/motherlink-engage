@@ -8,6 +8,7 @@ import AgentControls from '@/components/AgentControls';
 import ActivityList from '@/components/ActivityList';
 import AccountForm, { EMPTY_ACCOUNT_FORM } from '@/components/AccountForm';
 import DeleteAccountDialog from '@/components/DeleteAccountDialog';
+import CredentialDialog from '@/components/CredentialDialog';
 import CommunityPackDialog from '@/components/CommunityPackDialog';
 import AccountProfileStatus, { readProvisioning, type Provisioning } from '@/components/AccountProfileStatus';
 import { subscribe, q } from '@/lib/data';
@@ -195,6 +196,9 @@ export default function AccountsPage() {
   const [deleting, setDeleting] = useState<string | null>(null);
   const deletingRaw = deleting ? (raw ?? []).find((r) => r.id === deleting) : undefined;
   const [showPacks, setShowPacks] = useState(false);
+  // The account whose logins are open in the credentials popup (owner only).
+  const [credsFor, setCredsFor] = useState<string | null>(null);
+  const credsLabel = credsFor ? (accounts ?? []).find((a) => a.accountId === credsFor)?.label ?? 'Account' : '';
   // Comment holds and karma checks due (server/commentHolds.ts), by account.
   const { report: holdsReport } = useHoldsReport();
   const holdsOf = new Map((holdsReport?.accounts ?? []).map((h) => [h.accountId, h.holds]));
@@ -244,6 +248,10 @@ export default function AccountsPage() {
           onChanged={reloadCategories}
           onClose={() => setManageCats(false)}
         />
+      )}
+
+      {credsFor && profile?.role === 'owner' && (
+        <CredentialDialog key={credsFor} accountId={credsFor} label={credsLabel} onClose={() => setCredsFor(null)} />
       )}
 
       {showPacks && (
@@ -466,6 +474,16 @@ export default function AccountsPage() {
                       >
                         <Flame size={14} />
                       </Link>
+                    )}
+                    {profile?.role === 'owner' && (
+                      <button
+                        className="btn btn-ghost btn-sm btn-icon acct-icon"
+                        onClick={() => setCredsFor(a.accountId)}
+                        title="Credentials"
+                        aria-label="Credentials"
+                      >
+                        <KeyRound size={14} />
+                      </button>
                     )}
                     {canManage && (
                       <button
