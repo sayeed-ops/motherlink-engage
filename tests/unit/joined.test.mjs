@@ -55,3 +55,14 @@ test('nowhere to look because nothing is joined says exactly that', () => {
   // Nothing tagged at all is still the old message.
   assert.match(scanReadiness(on, []).reason, /No communities are tagged Comment/);
 });
+
+test('membership is never capped: 120 on Reddit plus confirmed joins all count (Wasim 8, 28 Dec 2026)', () => {
+  const onReddit = Array.from({ length: 120 }, (_, i) => `sub${i}`).concat('unitedfootballleague');
+  const account = { joinedOnReddit: onReddit, joinedConfirmed: ['kickboxing', 'unitedfootballleague'] };
+  const all = joinedCommunities(account);
+  assert.equal(all.length, 122);
+  assert.ok(all.includes('unitedfootballleague'));
+  assert.ok(all.includes('kickboxing'));
+  assert.deepEqual(joinedSources(account).kickboxing, ['confirmed']);
+  assert.deepEqual(joinedSources(account).sub119, ['reddit']);
+});

@@ -34,14 +34,24 @@ import { normalizeSubredditList } from './subreddits';
 
 export type JoinedSource = 'confirmed' | 'manual' | 'reddit';
 
+/** Membership lists are never capped. MAX_WARMUP_COMMUNITIES (100) is for the
+ *  list an operator assigns; an account can be in far more communities than
+ *  that. With the cap, an account in 120 on Reddit lost the last 20 AND every
+ *  confirmed join, so warm-ups kept planning joins it already had (Wasim 8,
+ *  r/unitedfootballleague, 26–28 Dec 2026). */
+const NO_CAP = Number.POSITIVE_INFINITY;
+
 /** Every community the account is in, by any of the three sources. */
 export function joinedCommunities(account: Record<string, unknown> | null | undefined): string[] {
   if (!account) return [];
-  return normalizeSubredditList([
-    ...normalizeSubredditList(account.joinedOnReddit),
-    ...normalizeSubredditList(account.joinedConfirmed),
-    ...normalizeSubredditList(account.joinedManual),
-  ]);
+  return normalizeSubredditList(
+    [
+      ...normalizeSubredditList(account.joinedOnReddit, NO_CAP),
+      ...normalizeSubredditList(account.joinedConfirmed, NO_CAP),
+      ...normalizeSubredditList(account.joinedManual, NO_CAP),
+    ],
+    NO_CAP,
+  );
 }
 
 /** How we know, per community — for the tab to say so. */
@@ -49,7 +59,7 @@ export function joinedSources(account: Record<string, unknown> | null | undefine
   const out: Record<string, JoinedSource[]> = {};
   if (!account) return out;
   const add = (list: unknown, source: JoinedSource) => {
-    for (const name of normalizeSubredditList(list)) (out[name] ||= []).push(source);
+    for (const name of normalizeSubredditList(list, NO_CAP)) (out[name] ||= []).push(source);
   };
   add(account.joinedOnReddit, 'reddit');
   add(account.joinedConfirmed, 'confirmed');
