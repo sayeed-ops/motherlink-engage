@@ -412,7 +412,13 @@ export default function AccountsPage() {
                             value: a.trustLevel !== null ? String(a.trustLevel) : '?',
                             title: a.trustLevel !== null ? TRUST_LEVEL_LABEL[a.trustLevel] : 'Trust level not read',
                           },
-                      { label: 'Age', value: `${ready.ageDays}d`, title: 'Days since the account was added' },
+                      a.platform === 'reddit' && a.status === 'warming'
+                        ? {
+                            label: 'Warm-up',
+                            value: `${Math.min(a.warmupDaysDone, READY_WARMUP_DAYS)} / ${READY_WARMUP_DAYS} days`,
+                            title: `Warm-up days done · day ${Math.min(ready.ageDays, READY_AFTER_DAYS)} of ${READY_AFTER_DAYS} · added ${ready.ageDays} days ago`,
+                          }
+                        : { label: 'Age', value: `${ready.ageDays}d`, title: 'Days since the account was added' },
                       ...(holds.length ? [{ label: 'Karma hold', value: String(holds.length), title: holdTitle }] : []),
                       { label: 'AdsPower', value: a.adsPowerProfileId || (a.provisioning.state === 'creating' ? 'creating…' : '—') },
                     ];
