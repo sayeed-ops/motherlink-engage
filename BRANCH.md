@@ -3,6 +3,10 @@
 _Last updated 2026-12-28 (late evening) · everything below is **in production** (main = this note's commit). The server now updates itself from main — no UPDATE.bat needed any more. The account health check is **on for every account**._
 
 
+## Database bill: the real cause found and fixed (new — 28 Dec night, Engage)
+- Every 5 minutes, Amazon's scheduler asks Engage to plan the autopilot and wake the server. With so many accounts this now takes longer than the scheduler waits, so it kept asking again. The check ran about 15 times every 5 minutes, and each run read every account. That is what pushed the database bill up, not the agent.
+- The check now replies straight away and does its work afterwards, and it never runs more than once in 4 minutes. Repeat calls cost almost nothing.
+
 ## Already-joined communities no longer get "joined" again (new — 28 Dec late evening, Engage + agent)
 - Engage only counted the first 100 communities an account belongs to. An account in more than that (Wasim 8 is in 120) lost the rest, and also every join the agent had confirmed, so sessions kept going to join communities it was already in. The agent saw "Joined" and left them alone, so nothing was unfollowed, but the visits were wasted. All of an account's communities now count.
 - The community check (visitors, moderators, add-ons) now also runs when the agent finds a community already joined. Before, a community joined earlier could stay on "check retrying" for good.
