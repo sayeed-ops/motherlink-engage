@@ -412,12 +412,12 @@ export default function AccountsPage() {
                     const shortDate = (t: number) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
                     const cells: { label: string; value: string; title?: string; tone?: 'warning' }[] = [
                       {
-                        label: 'Left today',
+                        label: 'Replies left',
                         value: `${gate.remainingToday} / ${a.dailyCap}`,
-                        title: gate.ok ? undefined : gate.reason,
+                        title: `Project replies it may still post in the rolling 24 hours (warm-ups and autopilot comments are not counted).${gate.ok ? '' : ` ${gate.reason}`}`,
                         tone: gate.ok ? undefined : 'warning',
                       },
-                      { label: 'Gap', value: `${a.minIntervalMinutes}m` },
+                      { label: 'Reply gap', value: `${a.minIntervalMinutes}m`, title: 'Minimum time between two project replies' },
                       a.platform === 'reddit'
                         ? a.capturedKarma !== null
                           ? { label: 'Karma', value: a.capturedKarma.toLocaleString() }
@@ -434,14 +434,14 @@ export default function AccountsPage() {
                             title: `Day ${Math.min(ready.ageDays, READY_AFTER_DAYS)} of ${READY_AFTER_DAYS}`,
                           }
                         : holds.length
-                          ? { label: 'On hold', value: String(holds.length), title: holds.map((h) => `r/${h.subreddit}`).join(', ') }
+                          ? { label: 'Karma hold', value: String(holds.length), title: `Comments waiting for enough karma: ${holds.map((h) => `r/${h.subreddit}`).join(', ')}` }
                           : { label: 'Last post', value: a.lastPostAtMs ? shortDate(a.lastPostAtMs) : '—', title: a.lastPostAtMs ? new Date(a.lastPostAtMs).toLocaleString() : undefined },
                       {
-                        label: 'Profile',
+                        label: 'AdsPower',
                         value: a.adsPowerProfileId || (a.provisioning.state === 'creating' ? 'creating…' : '—'),
                       },
                       warming && holds.length
-                        ? { label: 'On hold', value: String(holds.length), title: holds.map((h) => `r/${h.subreddit}`).join(', ') }
+                        ? { label: 'Karma hold', value: String(holds.length), title: `Comments waiting for enough karma: ${holds.map((h) => `r/${h.subreddit}`).join(', ')}` }
                         : warming
                           ? { label: 'Last post', value: a.lastPostAtMs ? shortDate(a.lastPostAtMs) : '—', title: a.lastPostAtMs ? new Date(a.lastPostAtMs).toLocaleString() : undefined }
                           : { label: 'Day', value: `${ready.ageDays}`, title: 'Days since the account was added' },

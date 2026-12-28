@@ -2322,8 +2322,9 @@ article.card h4 a {
 .acct-meta code { font-size: inherit; color: inherit; }
 .acct-note { color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.5; }
 .acct-cell { display: flex; flex-direction: column; min-width: 0; }
-.acct-cell-label { font-size: 10.5px; letter-spacing: 0.03em; text-transform: uppercase; color: var(--text-muted); line-height: 1.3; }
-.acct-cell-value { font-size: 13px; font-weight: 600; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.acct-cell-label { font-size: 11.5px; color: var(--text-muted); line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acct-cell-value { font-size: 11.5px; font-weight: 600; color: var(--primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.acct-cell-value.text-warning { color: var(--warning); }
 
 .acct-card .stack { margin-top: auto !important; padding-top: 6px; }
 .acct-foot { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
