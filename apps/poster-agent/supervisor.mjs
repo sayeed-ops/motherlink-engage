@@ -17,7 +17,7 @@
 
 import { createServer } from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
-import { existsSync, writeFileSync, unlinkSync, mkdirSync, readFileSync, readdirSync, statSync, cpSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, writeFileSync, unlinkSync, mkdirSync, readFileSync, readdirSync, statSync, copyFileSync, renameSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, relative } from 'node:path';
 import { homedir, platform } from 'node:os';
@@ -128,7 +128,8 @@ function rollBack(reason) {
   try {
     for (const f of filesUnder(PREV_DIR)) {
       mkdirSync(dirname(join(AGENT_DIR, f)), { recursive: true });
-      cpSync(join(PREV_DIR, f), join(AGENT_DIR, f), { force: true });
+      // copyFileSync, never cpSync: cpSync crashes Node 24 on Windows (updater.mjs).
+      copyFileSync(join(PREV_DIR, f), join(AGENT_DIR, f));
     }
     if (existsSync(join(PREV_DIR, 'node_modules'))) {
       const aside = join(dirname(AGENT_DIR), 'poster-agent-bad-modules');

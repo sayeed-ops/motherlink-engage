@@ -30,7 +30,7 @@
 
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, cpSync, readdirSync, statSync, renameSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, copyFileSync, readdirSync, statSync, renameSync, unlinkSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
@@ -44,13 +44,35 @@ const STAGE_DIR = join(PARENT, 'poster-agent-update');
 export const VERSION_FILE = join(AGENT_DIR, '.version.json');
 export const VERIFY_FILE = join(AGENT_DIR, '.update-verify.json');
 export const SKIP_FILE = join(AGENT_DIR, '.update-skip.json');
+// Written before an install starts and removed when it ends either way. Found at
+// startup, it means the agent died part-way through an install (the 28 Dec loop:
+// a native crash that no try/catch sees) — put the earlier version back if
+// anything was copied, and never try that commit again.
+export const ATTEMPT_FILE = join(AGENT_DIR, '.update-attempt.json');
 
 const REPO = process.env.AUTO_UPDATE_REPO || 'sayeed-ops/motherlink-engage';
 const BRANCH = process.env.AUTO_UPDATE_BRANCH || 'main';
 const SUBDIR = 'apps/poster-agent';
 const CHECK_EVERY_MS = 10 * 60_000;
 // Never copied over, never copied aside: secrets and per-machine state.
-const KEEP_LOCAL = new Set(['.env', 'node_modules', '.version.json', '.update-verify.json', '.update-skip.json']);
+const KEEP_LOCAL = new Set(['.env', 'node_modules', '.version.json', '.update-verify.json', '.update-skip.json', '.update-attempt.json']);
+
+// ONE FILE AT A TIME, never fs.cpSync. On the server's Node 24 (Windows),
+// cpSync of a folder kills the whole process with 0xC0000409 (3221225505) —
+// a native crash, so no try/catch sees it. Proven on the server 28 Dec: cpSync
+// crashed, the same copy file by file worked. Exported for the supervisor.
+export function copyFile(src, dst) {
+  mkdirSync(dirname(dst), { recursive: true });
+  copyFileSync(src, dst);
+}
+/** Copy every file under `src` into `dst`, skipping top-level names in `skipTop`
+ *  and any node_modules folder. */
+export function copyTree(src, dst, skipTop = new Set()) {
+  for (const f of listFiles(src)) {
+    if (skipTop.has(f.split(/[\\/]/)[0])) continue;
+    copyFile(join(src, f), join(dst, f));
+  }
+}
 
 export const enabled = () => String(process.env.AUTO_UPDATE || '').trim() === '1';
 
@@ -130,10 +152,7 @@ async function download(sha) {
 /** Put a kept copy back over the live folder (code, .version.json, and
  *  node_modules when the copy holds one). Used by the supervisor too. */
 export function restoreFrom(prev, live) {
-  for (const f of listFiles(prev)) {
-    mkdirSync(dirname(join(live, f)), { recursive: true });
-    cpSync(join(prev, f), join(live, f), { force: true });
-  }
+  for (const f of listFiles(prev)) copyFile(join(prev, f), join(live, f));
   if (existsSync(join(prev, 'node_modules'))) {
     const aside = join(dirname(live), 'poster-agent-bad-modules');
     rmSync(aside, { recursive: true, force: true });
@@ -164,6 +183,31 @@ export function createUpdater({ log, report }) {
   /** Called once at start: what happened since last time (installed / rolled back). */
   async function startup() {
     if (!enabled()) return;
+    const attempt = readJson(ATTEMPT_FILE);
+    if (attempt) {
+      // The last install never finished: the process died inside it.
+      const why = `the agent stopped during the install (${attempt.stage || 'unknown step'})`;
+      if (attempt.stage === 'copying' && existsSync(PREV_DIR)) {
+        try {
+          restoreFrom(PREV_DIR, AGENT_DIR);
+          log(`update: ⚠ ${String(attempt.sha).slice(0, 7)}: ${why} — the earlier version was put back.`);
+        } catch (e) {
+          log(`update: ⚠ ${String(attempt.sha).slice(0, 7)}: ${why}, and putting the earlier version back failed (${e.message}).`);
+        }
+      } else {
+        log(`update: ⚠ ${String(attempt.sha).slice(0, 7)}: ${why} — nothing live had been replaced.`);
+      }
+      writeFileSync(SKIP_FILE, JSON.stringify({ sha: attempt.sha, reason: why, atMs: Date.now(), reportedAtMs: Date.now() }, null, 1));
+      try {
+        unlinkSync(ATTEMPT_FILE);
+      } catch {}
+      await report({ update: { state: 'failed', target: attempt.sha || '', message: why, atMs: Date.now() } }).catch(() => {});
+      if (attempt.stage === 'copying') {
+        // This process may be running a half-copied mix: restart on the restored code.
+        log('update: restarting on the restored version.');
+        process.exit(1);
+      }
+    }
     const v = installedVersion();
     const skip = readJson(SKIP_FILE);
     if (skip && skip.reportedAtMs == null) {
@@ -219,6 +263,8 @@ export function createUpdater({ log, report }) {
     const target = pending;
     let replaced = false;
     try {
+      const mark = (stage) => writeFileSync(ATTEMPT_FILE, JSON.stringify({ sha: target.sha, stage, atMs: Date.now() }, null, 1));
+      mark('downloading');
       await report({ update: { state: 'installing', target: target.sha, message: '', atMs: Date.now() } });
       log(`update: downloading ${target.sha.slice(0, 7)}…`);
       const code = await download(target.sha);
@@ -242,26 +288,20 @@ export function createUpdater({ log, report }) {
       }
 
       // The earlier version, kept whole for the fallback.
+      mark('keeping the earlier version');
       rmSync(PREV_DIR, { recursive: true, force: true });
       mkdirSync(PREV_DIR, { recursive: true });
-      cpSync(AGENT_DIR, PREV_DIR, {
-        recursive: true,
-        filter: (src) => {
-          const rel = relative(AGENT_DIR, src);
-          const top = rel.split(/[\\/]/)[0];
-          return rel === '' || !KEEP_LOCAL.has(top);
-        },
-      });
+      copyTree(AGENT_DIR, PREV_DIR, KEEP_LOCAL);
       const prevVersion = installedVersion();
       if (prevVersion) writeFileSync(join(PREV_DIR, '.version.json'), JSON.stringify(prevVersion, null, 1));
 
       // In place: the new files over the old (nothing else is deleted).
+      mark('copying');
       replaced = true;
       for (const f of files) {
         const top = f.split(/[\\/]/)[0];
         if (KEEP_LOCAL.has(top)) continue;
-        mkdirSync(dirname(join(AGENT_DIR, f)), { recursive: true });
-        cpSync(join(code, f), join(AGENT_DIR, f), { force: true });
+        copyFile(join(code, f), join(AGENT_DIR, f));
       }
       if (pkgChanged) {
         // Swap node_modules by renaming (same drive: instant). The old one goes
@@ -274,6 +314,9 @@ export function createUpdater({ log, report }) {
       writeFileSync(VERSION_FILE, JSON.stringify({ sha: target.sha, tree: target.tree, installedAtMs: Date.now() }, null, 1));
       writeFileSync(VERIFY_FILE, JSON.stringify({ sha: target.sha, prevSha: prevVersion?.sha || '', atMs: Date.now(), pkgChanged }, null, 1));
       rmSync(STAGE_DIR, { recursive: true, force: true });
+      try {
+        unlinkSync(ATTEMPT_FILE);
+      } catch {}
       await report({ version: { sha: target.sha, tree: target.tree, installedAtMs: Date.now() }, update: { state: 'restarting', target: target.sha, message: '', atMs: Date.now() } });
       log(`update: installed ${target.sha.slice(0, 7)} (${files.length} files${pkgChanged ? ', new packages' : ''}) — restarting on it now.${supervisorChanged ? ' The panel itself changed too; it restarts with the agent.' : ''}`);
       // 75: the supervisor reloads itself as well when its own file changed.
@@ -293,6 +336,9 @@ export function createUpdater({ log, report }) {
       log(`update: could not install ${target.sha.slice(0, 7)} — ${e.message}. Staying on the current version and taking jobs again.`);
       await report({ update: { state: 'failed', target: target.sha, message: String(e.message).slice(0, 300), atMs: Date.now() } }).catch(() => {});
       writeFileSync(SKIP_FILE, JSON.stringify({ sha: target.sha, reason: String(e.message).slice(0, 300), atMs: Date.now(), reportedAtMs: Date.now() }, null, 1));
+      try {
+        unlinkSync(ATTEMPT_FILE);
+      } catch {}
       rmSync(STAGE_DIR, { recursive: true, force: true });
       pending = null;
       busy = false;
