@@ -451,11 +451,15 @@ export async function checkProfile(page, _step, ctx) {
     log('profile check: hovering the account icon showed "We had a server error" — likely shadowbanned.');
     await sleep(rand(500, 1500));
     await closeServerError(page, log);
-    if (!out.forced) {
+    if (!out.forced && !ctx.profileCheck?.viewsDue) {
       await moveAway(page);
       return { ok: true, health: out.health, seconds: secs() };
     }
-    log('profile check: TEST RUN — opening the profile anyway.');
+    log(
+      out.forced
+        ? 'profile check: TEST RUN — opening the profile anyway.'
+        : 'profile check: opening the profile anyway, once, for the last view counts of its brand comments.',
+    );
   }
 
   // 2. Through the menu to the profile. View Profile links to /user/me/ on some

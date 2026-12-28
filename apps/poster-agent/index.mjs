@@ -594,7 +594,7 @@ async function recordHealth({ page, job, jc, ctx, log }) {
     for (const f of saved.flagged) raised.push(f);
     const s = res.stats;
     log(
-      `health: ${res.health === 'server-error' ? 'server error on hover — likely shadowbanned; profile not opened' : res.health || 'checked'}` +
+      `health: ${res.health === 'server-error' ? `server error on hover — likely shadowbanned; ${res.visited ? 'profile opened for the last view counts' : 'profile not opened'}` : res.health || 'checked'}` +
         (s ? ` · karma ${s.totalKarma ?? '?'} (${s.postKarma ?? '?'} post / ${s.commentKarma ?? '?'} comment) · ${s.contributions ?? '?'} contributions` : '') +
         (saved.viewsSaved ? ` · views saved for ${saved.viewsSaved} brand comment(s)` : '') +
         (saved.flagged.length ? ` · NEW flag: ${saved.flagged.join(', ')}` : ''),
@@ -660,6 +660,9 @@ async function runWarmupSession({ wsEndpoint, job, jc }) {
       const at = lo + Math.floor(Math.random() * (hi - lo + 1));
       plan.splice(Math.min(at, plan.length), 0, { type: 'check_profile' });
       log(`health check: due this session (step ${Math.min(at, plan.length - 1) + 1} of ${plan.length})${profileCheck.force ? ' — FORCED profile walk (test)' : ''}.`);
+      // A shadowbanned account still has its brand comments' last view counts
+      // taken, once (store.viewsDueDespiteShadowban).
+      profileCheck.viewsDue = await store.viewsDueDespiteShadowban(job.accountId).catch(() => false);
     }
     // Bot self-check, when switched on for the account (botcheck.mjs).
     if (jc.botCheck) await store.saveBotCheck(jc.ref, await runBotCheck(browser, 'before', { log, returnTo: page }));
@@ -678,7 +681,7 @@ async function runWarmupSession({ wsEndpoint, job, jc }) {
       },
       cancel: jc.cancel,
       log,
-      profileCheck: { force: profileCheck.force === true },
+      profileCheck: { force: profileCheck.force === true, viewsDue: profileCheck.viewsDue === true },
     };
     log(`warm-up plan: ${plan.length} step(s) — ${plan.map((s) => s.type).join(' → ')}`);
 

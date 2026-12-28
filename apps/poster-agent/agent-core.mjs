@@ -809,6 +809,27 @@ export function createStore({ db, FieldValue, Timestamp }) {
       return !!(f && f.active === true);
     },
 
+    /**
+     * Should a check open the profile even when the hover shows the shadowban
+     * error? Only to take the LAST view counts of the account's brand comments:
+     * yes while one of them (last 60 days, with a sheet row) has no count read
+     * since the shadowban was first seen. Not flagged yet: yes if it has any,
+     * because this check may be the one that finds the ban. Once every comment
+     * has its after-the-ban count, later checks only hover.
+     */
+    async viewsDueDespiteShadowban(accountId) {
+      if (!accountId) return false;
+      const [snap, brand] = await Promise.all([accountRef(accountId).get(), this.brandCommentsFor(accountId)]);
+      const mine = brand.filter((j) => j.sheetStatus === 'written');
+      if (!mine.length) return false;
+      const sb = snap.exists ? (snap.get('health') || {}).shadowban : null;
+      if (!(sb && sb.active === true)) return true;
+      const since = Number(sb.firstSeenAtMs) || 0;
+      // Once per shadowban, even if the counts could not be read.
+      if (Number(sb.viewsVisitAtMs) >= since) return false;
+      return mine.some((j) => !(Number(j.viewsAtMs) >= since));
+    },
+
     /** Is the ban banner up with its inbox message not yet read? */
     async banMessageDue(accountId) {
       const snap = await accountRef(accountId).get();
@@ -856,6 +877,8 @@ export function createStore({ db, FieldValue, Timestamp }) {
       });
       if (result.health === 'server-error') {
         if (await this.raiseHealthFlag(accountId, 'shadowban', 'Hovering the account icon showed "We had a server error".', nowMs)) out.flagged.push('shadowban');
+        // The once-only visit for the last view counts (viewsDueDespiteShadowban).
+        if (result.visited && !result.forced) await ref.update({ 'health.shadowban.viewsVisitAtMs': nowMs });
       } else if (result.health === 'ok') {
         await this.clearHealthFlag(accountId, 'shadowban', nowMs);
       }
