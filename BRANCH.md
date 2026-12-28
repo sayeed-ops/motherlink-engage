@@ -3,6 +3,11 @@
 _Last updated 2026-12-28 · everything below is **in production** (main = this note's commit after today's ship). Run UPDATE.bat on the server **one last time** — after that the agent updates itself. The 28 Dec, 25 Dec, 24 Dec, 22 Dec and 20 Dec agent changes need UPDATE.bat on the server. The account health check is **on for every account** once the server is updated._
 
 
+## Covered windows no longer look "hidden" (new — 28 Dec evening, agent)
+- With two sessions at once, the newer window often covers the other one completely. Chrome then told the covered page that nobody could see it, while the agent kept scrolling and reading in it — something a real person never does.
+- Profiles now open with a setting that keeps a covered window counted as visible. Tested on this Mac: covered page switched to "hidden" before, stayed "visible" after.
+- Every warm-up now records how often its page was hidden, so the server's real numbers can be checked.
+
 ## The agent updates itself (new — 28 Dec, agent + Engage, needs UPDATE.bat once)
 - No more opening the server to run UPDATE.bat. Every ten minutes or so the agent checks whether its code on GitHub has changed (changes to Engage alone don't count).
 - When it has, the agent takes no new jobs, lets the running ones finish (nothing is stopped), then installs the new code and restarts itself in about 15 seconds.
