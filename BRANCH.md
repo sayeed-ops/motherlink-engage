@@ -3,6 +3,11 @@
 _Last updated 2026-12-28 · everything below is **in production** (main = this note's commit after today's ship). Run the new UPDATE.bat on the server once (28 Dec night) — after that the agent updates itself. The 28 Dec, 25 Dec, 24 Dec, 22 Dec and 20 Dec agent changes need UPDATE.bat on the server. The account health check is **on for every account** once the server is updated._
 
 
+## Database bill cut; profile caches capped; disk warning (new — 28 Dec, agent + Engage)
+- The database bill had jumped: the agent re-read the whole queue of planned sessions every 5 seconds, which with ~90 accounts came to about 2.5 million reads a day. It now keeps a live view of the queue and is only charged when something in it changes. It still double-checks each session at the moment it claims it, and once every 10 minutes it compares its view with the real queue and starts over if they differ.
+- Each profile's browser cache is capped at 100 MB (it grew to over 1 GB on busy profiles and filled the server's disk). Logins, cookies and fingerprints are not affected.
+- Engage's agent line warns when the server's disk has less than 10 GB free.
+
 ## Self-update repaired (new — 28 Dec night, agent, needs UPDATE.bat once more)
 - The first real self-update on the server crashed every time and retried about once a minute, taking no new sessions meanwhile. Nothing broken was ever installed, and the server stayed on its working version.
 - Cause: on the server's newer software, copying a whole folder in one go crashes the program. Copying file by file works; the updater now does that.

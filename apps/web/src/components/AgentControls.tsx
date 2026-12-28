@@ -134,6 +134,12 @@ export default function AgentControls() {
                   · update {status.update.target} {status.update.state === 'failed' ? 'could not be installed' : 'was rolled back'} — still on the earlier version
                 </span>
               ) : null}
+              {status.diskFreeGb != null && status.diskFreeGb < 10 ? (
+                <span className="text-warning" title="AdsPower stops opening profiles when the server's disk is full">
+                  {' '}
+                  · server disk low: {status.diskFreeGb} GB free
+                </span>
+              ) : null}
             </span>
           ) : status.waking || status.asleep ? (
             <span className="small">

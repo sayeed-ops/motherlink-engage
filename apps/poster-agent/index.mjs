@@ -15,7 +15,7 @@
 // DRY_RUN=1 does everything EXCEPT the final submit (open, verify, type, stop).
 // ============================================================
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, statfsSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { homedir, hostname, uptime } from 'node:os';
@@ -26,6 +26,7 @@ import puppeteer from 'puppeteer-core';
 import { createStore, gate, commentGate } from './agent-core.mjs';
 import { captureFailureEvidence } from './failure-evidence.mjs';
 import { createUpdater } from './updater.mjs';
+import { createQueueWatch } from './queue-watch.mjs';
 import { botLabUrl, runBotCheck } from './botcheck.mjs';
 import { adsPowerInventory, adsPowerProxyMap, envDryRunDefault, idleSleepMinutes, ipKeysFromAdsPower, keptAwakeUntilMs, proxyUsersOf, readIpInfo, parseAdsPowerBody, jobKind, jobPlatform, lockKeysFor, PLATFORMS, resolveDryRun, sleepDecision } from './scheduler.mjs';
 import { runPlan } from './reddit/executor.mjs';
@@ -144,6 +145,8 @@ try {
 initializeApp({ credential: cert(serviceAccount) });
 const db = getFirestore();
 const store = createStore({ db, FieldValue, Timestamp });
+// The live queue view claimNext reads instead of the database (queue-watch.mjs).
+const queueView = createQueueWatch({ db, log: (...a) => log(...a) });
 
 const rootLog = (...a) => console.log(new Date().toISOString(), ...a);
 const log = rootLog;
@@ -192,7 +195,18 @@ function adspower(path, body) {
 // covered windows 'visible'; it is not a feature toggle, so it cannot collide
 // with AdsPower's own --disable-features list. visibility.mjs measures whether
 // it holds. OCCLUDED_VISIBLE=0 in .env turns it off.
-const LAUNCH_ARGS = process.env.OCCLUDED_VISIBLE === '0' ? [] : ['--disable-backgrounding-occluded-windows'];
+const LAUNCH_ARGS = [
+  ...(process.env.OCCLUDED_VISIBLE === '0' ? [] : ['--disable-backgrounding-occluded-windows']),
+  // Each profile's page cache capped at 100 MB (Chrome trims the rest itself).
+  // A daily-used profile's cache grew to ~1.2 GB, and ~98 of them filled the
+  // server's 50 GB disk on 28 Dec ("You are running out of disk space").
+  // Cache only: cookies, logins, local storage and the fingerprint are not in
+  // it, and a site cannot see the cap. Re-downloads go over the profile's
+  // sticky IP (unlimited data). PROFILE_CACHE_MB in .env changes it; 0 = no cap.
+  ...(Number(process.env.PROFILE_CACHE_MB ?? 100) > 0
+    ? [`--disk-cache-size=${Math.round(Number(process.env.PROFILE_CACHE_MB ?? 100) * 1024 * 1024)}`]
+    : []),
+];
 const startProfile = (profileId) =>
   adspower(
     `/api/v1/browser/start?user_id=${encodeURIComponent(profileId)}&open_tabs=1&headless=0` +
@@ -801,8 +815,23 @@ function makeJobContext(ref, job, keys) {
   };
 }
 
+// Free space on the drive AdsPower keeps its profiles on (the user's home), for
+// Engage's warning. Read at most every 5 minutes; null where it cannot be read.
+let diskCache = { atMs: 0, freeGb: null, totalGb: null };
+function diskSpace() {
+  if (Date.now() - diskCache.atMs < 5 * 60_000) return diskCache;
+  try {
+    const st = statfsSync(homedir());
+    diskCache = { atMs: Date.now(), freeGb: Math.round(((st.bavail * st.bsize) / 1024 ** 3) * 10) / 10, totalGb: Math.round((st.blocks * st.bsize) / 1024 ** 3) };
+  } catch {
+    diskCache = { atMs: Date.now(), freeGb: null, totalGb: null };
+  }
+  return diskCache;
+}
+
 const beat = () =>
   store.heartbeat({
+    disk: (({ freeGb, totalGb }) => ({ freeGb, totalGb }))(diskSpace()),
     // Reddit's effective switch, for the existing chip. A failed control read
     // shows as dry run, which is what the agent is actually doing.
     dryRun: dryRunNow('reddit'),
@@ -1504,6 +1533,7 @@ async function main() {
     process.exit(1);
   }
   await store.ensureControl(DRY_RUN_DEFAULT);
+  queueView.start();
   await readControlAndSurface();
   log(`posting surface: ${postSurface}`);
 
@@ -1578,6 +1608,7 @@ async function main() {
       while (running.size < MAX_CONCURRENT && !stopping && !settling && !holding) {
         if (!control.ok) break; // cannot know dry run — claim nothing
         claim = await store.claimNext({
+          view: queueView,
           agentId: AGENT_ID,
           keysFor,
           nowMs: Date.now(),
@@ -1636,6 +1667,7 @@ async function main() {
   log(`stopping — waiting for ${running.size} running job(s) to finish (no new claims).`);
   while (running.size) await sleep(1000);
   stopTicker();
+  queueView.stop();
   log('agent stopped.');
   process.exit(0);
 }

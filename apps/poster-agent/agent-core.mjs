@@ -238,7 +238,7 @@ export function createStore({ db, FieldValue, Timestamp }) {
     // `running` lists EVERY job in flight now that several can be. `current` is
     // kept as the first of them so a web app from before this change still
     // renders something true rather than nothing.
-    async heartbeat({ dryRun, queued, postedSession, pid, current, running, slots, agentId, platforms }) {
+    async heartbeat({ dryRun, queued, postedSession, pid, current, running, slots, agentId, platforms, disk }) {
       const list = Array.isArray(running) ? running : current ? [current] : [];
       try {
         await agentDoc().set(
@@ -259,6 +259,8 @@ export function createStore({ db, FieldValue, Timestamp }) {
             // from before this field never writes it, so the web app only trusts
             // the list when this matches `pid` — see modules/shopify/posting.ts.
             platformsPid: pid,
+            // Free disk where AdsPower keeps profiles; Engage warns when it runs low.
+            ...(disk && disk.freeGb != null ? { disk } : {}),
             running: list,
             current: list[0] ?? FieldValue.delete(),
           },
@@ -304,23 +306,43 @@ export function createStore({ db, FieldValue, Timestamp }) {
      * held back by a lock, so the log can say "2 waiting on a busy account"
      * rather than looking idle.
      */
-    async claimNext({ agentId, keysFor, nowMs, heartbeatStaleMs, legacyStaleMs }) {
-      // 200, not 50: the warm-up autopilot queues each account's whole day ahead
-      // with start times, and this read is unordered — with 50, a due job could
-      // sit outside the page behind future ones. Reads cost only what is queued.
-      const snap = await jobs().where('status', '==', 'queued').limit(200).get();
-      if (snap.empty) return { ref: null, job: null, keys: null, queued: 0, blocked: 0, notDue: 0, nextDueMs: null };
+    async claimNext({ agentId, keysFor, nowMs, heartbeatStaleMs, legacyStaleMs, view = null }) {
+      // The live view (queue-watch.mjs) when it is up: no read at all here. Without
+      // it, the old read — 200, not 50: the autopilot queues whole days ahead and
+      // this read is unordered, so with 50 a due job could sit behind future ones.
+      let docs;
+      if (view?.ready) docs = view.queuedDocs();
+      else {
+        const snap = await jobs().where('status', '==', 'queued').limit(200).get();
+        docs = snap.docs.map((d) => ({ ref: d.ref, id: d.id, data: d.data() }));
+      }
+      if (!docs.length) return { ref: null, job: null, keys: null, queued: 0, blocked: 0, notDue: 0, nextDueMs: null };
 
-      const docs = snap.docs.map((d) => ({ ref: d.ref, id: d.id, data: d.data() }));
       const due = orderCandidates(docs, nowMs);
       const notDue = docs.length - due.length;
       const nextDueMs = nextDueAtMs(docs, nowMs);
       const windows = { heartbeatStaleMs, legacyStaleMs };
       let blocked = 0;
 
+      // What is running, as the view sees it: a candidate a lock would block is
+      // skipped here, without a transaction (each one re-read the job and every
+      // running job — thousands of reads an hour when sessions waited on locks).
+      // The transaction below still decides; this only saves the hopeless tries.
+      const seenRunning = view?.ready
+        ? view.postingDocs().map((r) => ({
+            id: r.id,
+            data: r.data,
+            keys: Array.isArray(r.data.lockKeys) ? r.data.lockKeys : keysFor(r.data) || [],
+          }))
+        : null;
+
       for (const cand of due) {
         const keys = keysFor(cand.data);
         if (!keys) {
+          blocked += 1;
+          continue;
+        }
+        if (seenRunning && findConflict(keys, seenRunning, nowMs, windows)) {
           blocked += 1;
           continue;
         }

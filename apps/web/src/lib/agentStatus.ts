@@ -62,6 +62,8 @@ export interface AgentStatus {
   version: string;
   /** Self-update (apps/poster-agent/updater.mjs): what it last did. */
   update: AgentUpdate | null;
+  /** Free space on the server's profile drive (GB), null from an agent too old to say. */
+  diskFreeGb: number | null;
 }
 
 export interface AgentUpdate {
@@ -171,5 +173,7 @@ export function readAgentStatus(
     activity += update.state === 'waiting' ? ' · updating once these finish (no new jobs meanwhile)' : ' · installing an update';
   }
 
-  return { online, asleep, waking, busy: running.length > 0, queued, current, running, slots, activity, version, update };
+  const diskFree = Number((agent?.disk as Record<string, unknown> | undefined)?.freeGb);
+  const diskFreeGb = Number.isFinite(diskFree) ? diskFree : null;
+  return { online, asleep, waking, busy: running.length > 0, queued, current, running, slots, activity, version, update, diskFreeGb };
 }
