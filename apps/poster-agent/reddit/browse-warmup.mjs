@@ -647,20 +647,13 @@ export async function joinSubreddit(page, step, ctx) {
     }
 
     const state = await readJoinState(host);
-    if (state !== 'not-joined') {
-      // 'joined' and 'unknown' both land here, deliberately.
-      ctx.log(
-        state === 'joined'
-          ? `join_subreddit: already following r/${sub} — leaving it alone.`
-          : `join_subreddit: could not read the button state on r/${sub} — NOT clicking (a wrong click would unfollow).`,
-      );
-      return { ok: true, skipped: true, reason: state === 'joined' ? 'already-joined' : 'state-unknown', subreddit: sub };
-    }
 
-    // The community check, on this visit, before anything is clicked. The
-    // commenting limits block only a community this account will comment in
-    // (strict); a job from before the list existed treats every join as strict.
-    // A dry run still records what it found.
+    // The community check, on this visit, before anything is clicked — and on
+    // a community already joined too: it only reads the page, and without it a
+    // community joined earlier stayed "check retrying" for good (Wasim 8,
+    // 28 Dec 2026). The commenting limits block only a community this account
+    // will comment in (strict); a job from before the list existed treats every
+    // join as strict. A dry run still records what it found.
     const facts = await readCommunityFacts(page);
     const verdict = judgeCommunity(facts);
     const strict = ctx.commentCommunities ? ctx.commentCommunities.has(sub.toLowerCase()) : true;
@@ -673,6 +666,17 @@ export async function joinSubreddit(page, step, ctx) {
       apps: verdict.apps.join(', '),
       ...(verdict.status === 'unreadable' ? { sample: facts.sample } : {}),
     };
+
+    if (state !== 'not-joined') {
+      // 'joined' and 'unknown' both land here, deliberately.
+      ctx.log(
+        state === 'joined'
+          ? `join_subreddit: already following r/${sub} — leaving it alone.`
+          : `join_subreddit: could not read the button state on r/${sub} — NOT clicking (a wrong click would unfollow).`,
+      );
+      return { ok: true, skipped: true, reason: state === 'joined' ? 'already-joined' : 'state-unknown', subreddit: sub, ...check };
+    }
+
     if (blocksJoin(verdict, strict)) {
       ctx.log(`join_subreddit: not joining r/${sub} — ${verdict.reason}.`);
       return { ok: true, skipped: true, reason: verdict.status === 'rejected' ? 'community-rejected' : 'community-unreadable', subreddit: sub, ...check };
