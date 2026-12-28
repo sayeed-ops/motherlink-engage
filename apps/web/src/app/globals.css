@@ -2292,3 +2292,27 @@ article.card h4 a {
 .hc-body p { margin: 6px 0 0; color: var(--text-muted); }
 .hc-banner .btn { flex-shrink: 0; }
 @media (max-width: 640px) { .hc-banner { flex-direction: column; } }
+
+/* --- Compact account cards (Accounts page) --- */
+.account-grid:has(.acct-card) { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.acct-card { padding: 12px 14px 8px; display: flex; flex-direction: column; }
+.acct-head { display: flex; align-items: flex-start; gap: 8px; }
+.acct-id { min-width: 0; flex: 1; }
+.acct-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acct-swap { min-width: 0; }
+.acct-meta, .acct-stats { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.5; }
+.acct-meta code { font-size: inherit; color: inherit; }
+.acct-stats { display: none; }
+.acct-card:hover .acct-meta, .acct-card:focus-within .acct-meta { display: none; }
+.acct-card:hover .acct-stats, .acct-card:focus-within .acct-stats { display: block; }
+.acct-card .stack { margin-top: auto !important; padding-top: 6px; }
+.acct-foot { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.acct-icon { width: 28px; height: 28px; color: var(--text-dim); }
+.acct-icon:hover { color: var(--text-main); }
+.acct-icon-on { color: var(--primary); }
+.acct-icon-danger:hover { color: var(--error); }
+@media (hover: none) {
+  /* No hover on touch screens: show both lines. */
+  .acct-card .acct-stats { display: block; }
+  .acct-card .acct-meta { display: block; }
+}

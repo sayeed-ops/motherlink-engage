@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { StickyNote, Pencil, EyeOff } from 'lucide-react';
 import { apiGet, apiPost, apiPut, ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/context/AuthContext';
 import ProfileFields, { EMPTY_PROFILE_FIELDS, type ProfileFieldValues } from './ProfileFields';
@@ -27,12 +28,15 @@ export default function AccountProfileStatus({
   hasProfile,
   hasComment,
   provisioning,
+  children,
 }: {
   accountId: string;
   label: string;
   hasProfile: boolean;
   hasComment: boolean;
   provisioning: Provisioning;
+  /** Extra icon actions, shown after the comment icon in the card's footer row. */
+  children?: ReactNode;
 }) {
   const { profile } = useAuth();
   const isOwner = profile?.role === 'owner';
@@ -125,7 +129,7 @@ export default function AccountProfileStatus({
   const needsProfile = !hasProfile && provisioning.state !== 'creating';
 
   return (
-    <div className="stack" style={{ gap: 6, marginBottom: 8 }}>
+    <div className="stack" style={{ gap: 6, marginTop: 8 }}>
       {provisioning.state === 'creating' && (
         <p className="text-warning small" style={{ margin: 0 }}>
           Creating the AdsPower profile on the server — this wakes it if it is asleep (a few minutes).
@@ -135,32 +139,34 @@ export default function AccountProfileStatus({
         <p className="text-error small" style={{ margin: 0 }}>{provisioning.error || 'Creating the AdsPower profile failed.'}</p>
       )}
 
-      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+      <div className="acct-foot">
         {canProvision && needsProfile && !setup && (
           <button className="btn btn-secondary btn-sm" onClick={() => setSetup(true)}>
             {provisioning.state === 'failed' ? 'Try again' : 'Set up AdsPower profile'}
           </button>
         )}
-        {isOwner && hasComment && comment === null && (
-          <button className="btn btn-ghost btn-sm" onClick={reveal}>
-            Show comment
-          </button>
-        )}
-        {isOwner && !hasComment && comment === null && draft === null && (
-          <button className="btn btn-ghost btn-sm" onClick={startEdit}>
-            Add comment
+        <span style={{ flex: 1 }} />
+        {isOwner && comment === null && draft === null && (
+          <button
+            className={`btn btn-ghost btn-sm btn-icon acct-icon ${hasComment ? 'acct-icon-on' : ''}`}
+            onClick={hasComment ? reveal : startEdit}
+            title={hasComment ? 'Show comment' : 'Add comment'}
+            aria-label={hasComment ? 'Show comment' : 'Add comment'}
+          >
+            <StickyNote size={14} />
           </button>
         )}
         {comment !== null && draft === null && (
           <>
-            <button className="btn btn-ghost btn-sm" onClick={startEdit}>
-              Edit comment
+            <button className="btn btn-ghost btn-sm btn-icon acct-icon" onClick={startEdit} title="Edit comment" aria-label="Edit comment">
+              <Pencil size={14} />
             </button>
-            <button className="btn btn-ghost btn-sm" onClick={() => setComment(null)}>
-              Hide comment
+            <button className="btn btn-ghost btn-sm btn-icon acct-icon" onClick={() => setComment(null)} title="Hide comment" aria-label="Hide comment">
+              <EyeOff size={14} />
             </button>
           </>
         )}
+        {children}
       </div>
 
       {comment !== null && draft === null && (

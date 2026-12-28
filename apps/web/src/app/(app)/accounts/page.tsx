@@ -363,88 +363,92 @@ export default function AccountsPage() {
               return (
                 <article
                   key={a.accountId}
-                  className="card"
+                  className="card acct-card"
                   style={selecting && selected.has(a.accountId) ? { outline: '2px solid var(--primary)', outlineOffset: -1 } : undefined}
                 >
-                  <div className="card-head">
+                  <div className="acct-head">
                     {selecting && (
                       <input
                         type="checkbox"
                         aria-label={`Select ${a.label}`}
                         checked={selected.has(a.accountId)}
                         onChange={() => toggleSelected(a.accountId)}
-                        style={{ width: 16, height: 16, margin: '2px 8px 0 0', flex: 'none' }}
+                        style={{ width: 16, height: 16, margin: '2px 0 0', flex: 'none' }}
                       />
                     )}
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <Link href={`/accounts/${a.accountId}`} className="strong-link">
+                    <div className="acct-id">
+                      <Link href={`/accounts/${a.accountId}`} className="strong-link acct-name" title={a.notes || undefined}>
                         {a.label}
                       </Link>
-                      {a.username && <div className="text-dim small">{handleOf(a.platform, a.username)}</div>}
-                      {a.proxyIp && (
-                        <div className="small" title={`${placeOf(a.proxyIp)} · ${a.proxyIp.org}`}>
-                          <span style={{ marginRight: 4 }}>{flagOf(a.proxyIp.country)}</span>
-                          <code className="text-dim">{a.proxyIp.ip}</code>
-                          {a.proxyIp.changed && (
-                            <TriangleAlert size={12} className="text-warning" style={{ marginLeft: 4, verticalAlign: '-2px' }} />
-                          )}
-                        </div>
-                      )}
-                      <CategoryBadges ids={a.categories} categories={categories} />
+                      {(() => {
+                        // Stats replace the handle/IP line while the card is hovered,
+                        // on one line so the grid never jumps.
+                        const holds = holdsOf.get(a.accountId) ?? [];
+                        const warm =
+                          a.platform === 'reddit' && a.status === 'warming'
+                            ? `day ${Math.min(warmupReadiness(a.createdAtMs, a.warmupDaysDone, now).ageDays, READY_AFTER_DAYS)}/${READY_AFTER_DAYS} · ${Math.min(a.warmupDaysDone, READY_WARMUP_DAYS)}/${READY_WARMUP_DAYS} warm-up`
+                            : '';
+                        const stats = [
+                          `${gate.remainingToday}/${a.dailyCap} today`,
+                          `${a.minIntervalMinutes}m gap`,
+                          a.platform === 'reddit'
+                            ? a.capturedKarma !== null
+                              ? `${a.capturedKarma.toLocaleString()} karma`
+                              : `${a.karma} karma*`
+                            : a.trustLevel !== null
+                              ? `trust ${a.trustLevel} · ${TRUST_LEVEL_LABEL[a.trustLevel] ?? ''}`
+                              : 'trust ?',
+                          warm,
+                          holds.length ? `${holds.length} on hold` : '',
+                          a.adsPowerProfileId || (a.provisioning.state === 'creating' ? 'profile creating…' : 'no profile'),
+                        ].filter(Boolean);
+                        const tip = [
+                          ...stats,
+                          !gate.ok && gate.reason ? gate.reason : '',
+                          a.lastPostAtMs > 0 ? `Last post: ${new Date(a.lastPostAtMs).toLocaleString()}` : '',
+                          holds.length ? `On hold: ${holds.map((h) => `r/${h.subreddit}`).join(', ')}` : '',
+                          a.notes,
+                        ]
+                          .filter(Boolean)
+                          .join('\n');
+                        return (
+                          <div className="acct-swap" title={tip}>
+                            <div className="acct-meta text-dim small">
+                              {a.username ? handleOf(a.platform, a.username) : 'no username'}
+                              {a.proxyIp && (
+                                <>
+                                  {' · '}
+                                  <span title={`${placeOf(a.proxyIp)} · ${a.proxyIp.org}`}>
+                                    {flagOf(a.proxyIp.country)} <code>{a.proxyIp.ip}</code>
+                                  </span>
+                                  {a.proxyIp.changed && (
+                                    <TriangleAlert size={12} className="text-warning" style={{ marginLeft: 4, verticalAlign: '-2px' }} />
+                                  )}
+                                </>
+                              )}
+                            </div>
+                            <div className={`acct-stats small ${gate.ok ? 'text-dim' : 'text-warning'}`}>{stats.join(' · ')}</div>
+                          </div>
+                        );
+                      })()}
                     </div>
                     <span className={`badge ${STATUS_BADGE[a.status]}`}>{a.status}</span>
                   </div>
+                  <CategoryBadges ids={a.categories} categories={categories} />
                   {a.health.length > 0 && <HealthFlags accountId={a.accountId} flags={a.health} canManage={canManage} />}
                   {a.humanCheckOpen && (
-                    <Link href={`/accounts/${a.accountId}`} className="alert alert-error small" style={{ marginBottom: 10, textDecoration: 'none' }}>
+                    <Link href={`/accounts/${a.accountId}`} className="alert alert-error small" style={{ margin: '8px 0 0', textDecoration: 'none' }}>
                       {a.humanCheckLine}
                     </Link>
                   )}
-
-                  {a.platform === 'reddit' && a.status === 'warming' && (
-                    <p className="text-dim small" style={{ margin: '4px 0 0' }}>
-                      Day {Math.min(warmupReadiness(a.createdAtMs, a.warmupDaysDone, now).ageDays, READY_AFTER_DAYS)} of{' '}
-                      {READY_AFTER_DAYS} · {Math.min(a.warmupDaysDone, READY_WARMUP_DAYS)} of {READY_WARMUP_DAYS} warm-up days
-                    </p>
-                  )}
-
-                  <div className="row" style={{ flexWrap: 'wrap', gap: 6, margin: '4px 0 12px' }}>
-                    <span className="badge badge-no-dot">
-                      {gate.remainingToday}/{a.dailyCap} left today
-                    </span>
-                    <span className="badge badge-no-dot">{a.minIntervalMinutes}m gap</span>
-                    {(() => {
-                      const holds = holdsOf.get(a.accountId) ?? [];
-                      if (!holds.length) return null;
-                      const due = holds.filter((h) => h.due).length;
-                      return (
-                        <Link
-                          href={autopilotTabHref(a.accountId)}
-                          className={`badge ${due ? 'badge-warning' : 'badge-no-dot'}`}
-                          style={{ textDecoration: 'none' }}
-                          title={holds.map((h) => `r/${h.subreddit}`).join(', ')}
-                        >
-                          {due ? `karma check due (${due})` : `comments on hold: ${holds.length}`}
-                        </Link>
-                      );
-                    })()}
-                    {a.platform === 'reddit' ? (
-                      <span className="badge badge-no-dot">
-                        {a.capturedKarma !== null ? `${a.capturedKarma.toLocaleString()} karma` : `${a.karma} karma*`}
-                      </span>
-                    ) : (
-                      <span className="badge badge-no-dot">
-                        {a.trustLevel !== null ? `trust ${a.trustLevel} · ${TRUST_LEVEL_LABEL[a.trustLevel] ?? ''}` : 'trust level not read'}
-                      </span>
-                    )}
-                    <span className="badge badge-no-dot">
-                      {a.adsPowerProfileId
-                        ? `profile: ${a.adsPowerProfileId}`
-                        : a.provisioning.state === 'creating'
-                          ? 'profile: creating…'
-                          : 'no profile id'}
-                    </span>
-                  </div>
+                  {(() => {
+                    const due = (holdsOf.get(a.accountId) ?? []).filter((h) => h.due).length;
+                    return due ? (
+                      <Link href={autopilotTabHref(a.accountId)} className="badge badge-warning" style={{ marginTop: 8, textDecoration: 'none' }}>
+                        karma check due ({due})
+                      </Link>
+                    ) : null;
+                  })()}
 
                   <AccountProfileStatus
                     accountId={a.accountId}
@@ -452,34 +456,31 @@ export default function AccountsPage() {
                     hasProfile={!!a.adsPowerProfileId}
                     hasComment={a.hasComment}
                     provisioning={a.provisioning}
-                  />
-
-                  {!gate.ok && <p className="text-warning small">{gate.reason}</p>}
-                  {a.lastPostAtMs > 0 && (
-                    <p className="text-faint small">Last post: {new Date(a.lastPostAtMs).toLocaleString()}</p>
-                  )}
-                  {a.notes && <p className="text-muted small clamp">{a.notes}</p>}
-
-                  <div className="row" style={{ marginTop: 12, flexWrap: 'wrap' }}>
-                    <Link href={`/accounts/${a.accountId}`} className="btn btn-primary btn-sm">
-                      Open <ArrowRight size={12} />
-                    </Link>
+                  >
                     {a.platform === 'reddit' && (
-                      <Link href={`/accounts/${a.accountId}/warmup`} className="btn btn-secondary btn-sm">
-                        <Flame size={12} /> Warm-up
-                        {a.warmupDays > 0 && (
-                          <span className="badge badge-no-dot badge-success" style={{ marginLeft: 4 }}>
-                            {a.warmupDays}d
-                          </span>
-                        )}
+                      <Link
+                        href={`/accounts/${a.accountId}/warmup`}
+                        className="btn btn-ghost btn-sm btn-icon acct-icon"
+                        title={a.warmupDays > 0 ? `Warm-up (${a.warmupDays}-day plan)` : 'Warm-up'}
+                        aria-label="Warm-up"
+                      >
+                        <Flame size={14} />
                       </Link>
                     )}
                     {canManage && (
-                      <button className="btn btn-danger btn-sm" onClick={() => setDeleting(a.accountId)}>
-                        <Trash2 size={12} /> Delete
+                      <button
+                        className="btn btn-ghost btn-sm btn-icon acct-icon acct-icon-danger"
+                        onClick={() => setDeleting(a.accountId)}
+                        title="Delete account"
+                        aria-label="Delete account"
+                      >
+                        <Trash2 size={14} />
                       </button>
                     )}
-                  </div>
+                    <Link href={`/accounts/${a.accountId}`} className="btn btn-ghost btn-sm btn-icon acct-icon" title="Open" aria-label="Open">
+                      <ArrowRight size={14} />
+                    </Link>
+                  </AccountProfileStatus>
                 </article>
               );
             })}
@@ -511,7 +512,7 @@ function HealthFlags({ accountId, flags, canManage }: { accountId: string; flags
   };
   const when = (t: number) => (t ? new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '');
   return (
-    <div style={{ marginBottom: 10, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+    <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
       {flags.map((f) =>
         f.seen ? (
           <span key={f.key} className="badge badge-no-dot" title={`${f.message || f.text}${f.lastSeenAtMs ? ` · last seen ${when(f.lastSeenAtMs)}` : ''}`}>
