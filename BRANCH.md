@@ -3,6 +3,10 @@
 _Last updated 2026-12-28 (late evening) · everything below is **in production** (main = this note's commit). The server now updates itself from main — no UPDATE.bat needed any more. The account health check is **on for every account**._
 
 
+## Already-joined communities no longer get "joined" again (new — 28 Dec late evening, Engage + agent)
+- Engage only counted the first 100 communities an account belongs to. An account in more than that (Wasim 8 is in 120) lost the rest, and also every join the agent had confirmed, so sessions kept going to join communities it was already in. The agent saw "Joined" and left them alone, so nothing was unfollowed, but the visits were wasted. All of an account's communities now count.
+- The community check (visitors, moderators, add-ons) now also runs when the agent finds a community already joined. Before, a community joined earlier could stay on "check retrying" for good.
+
 ## Health check: no more skipped joins, and last views from shadowbanned accounts (new — 28 Dec late evening, agent)
 - The health check visits the account's profile mid-session and then leaves for the home feed. It sometimes came right between opening a community and joining it, so the join was skipped. It now only runs just before the session moves somewhere new anyway: the home feed, opening a community, or a search.
 - When an account looks shadowbanned, the check used to stop at once. Now, if the account has brand comments in a sheet, it opens the profile one time to take their latest view counts and writes them to the sheet. After that it only looks for the warning.
