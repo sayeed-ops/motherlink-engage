@@ -13,7 +13,6 @@ import CredentialDialog from '@/components/CredentialDialog';
 import CommunityPackDialog from '@/components/CommunityPackDialog';
 import AccountProfileStatus, { readProvisioning, type Provisioning } from '@/components/AccountProfileStatus';
 import { subscribe, q } from '@/lib/data';
-import { accountPostGate } from '@/modules/reddit/accountGate';
 import { useAuth } from '@/lib/context/AuthContext';
 import type { AccountStats, RedditAccountStatus } from '@/modules/reddit/types';
 import { humanCheckHeadline, humanCheckOf } from '@/modules/accounts/humanCheck';
@@ -369,7 +368,6 @@ export default function AccountsPage() {
         {shown.length > 0 && (
           <div className="account-grid">
             {shown.map((a) => {
-              const gate = accountPostGate(a, now);
               return (
                 <article
                   key={a.accountId}
@@ -410,14 +408,8 @@ export default function AccountsPage() {
                     const ready = warmupReadiness(a.createdAtMs, a.warmupDaysDone, now);
                     const warming = a.platform === 'reddit' && a.status === 'warming';
                     const shortDate = (t: number) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+                    const holdTitle = `Comments waiting for enough karma: ${holds.map((h) => `r/${h.subreddit}`).join(', ')}`;
                     const cells: { label: string; value: string; title?: string; tone?: 'warning' }[] = [
-                      {
-                        label: 'Replies left',
-                        value: `${gate.remainingToday} / ${a.dailyCap}`,
-                        title: `Project replies it may still post in the rolling 24 hours (warm-ups and autopilot comments are not counted).${gate.ok ? '' : ` ${gate.reason}`}`,
-                        tone: gate.ok ? undefined : 'warning',
-                      },
-                      { label: 'Reply gap', value: `${a.minIntervalMinutes}m`, title: 'Minimum time between two project replies' },
                       a.platform === 'reddit'
                         ? a.capturedKarma !== null
                           ? { label: 'Karma', value: a.capturedKarma.toLocaleString() }
@@ -427,24 +419,23 @@ export default function AccountsPage() {
                             value: a.trustLevel !== null ? String(a.trustLevel) : '?',
                             title: a.trustLevel !== null ? TRUST_LEVEL_LABEL[a.trustLevel] : 'Trust level not read',
                           },
-                      warming
-                        ? {
-                            label: 'Warm-up',
-                            value: `${Math.min(a.warmupDaysDone, READY_WARMUP_DAYS)} / ${READY_WARMUP_DAYS}`,
-                            title: `Day ${Math.min(ready.ageDays, READY_AFTER_DAYS)} of ${READY_AFTER_DAYS}`,
-                          }
-                        : holds.length
-                          ? { label: 'Karma hold', value: String(holds.length), title: `Comments waiting for enough karma: ${holds.map((h) => `r/${h.subreddit}`).join(', ')}` }
-                          : { label: 'Last post', value: a.lastPostAtMs ? shortDate(a.lastPostAtMs) : '—', title: a.lastPostAtMs ? new Date(a.lastPostAtMs).toLocaleString() : undefined },
+                      ...(warming
+                        ? [
+                            {
+                              label: 'Warm-up',
+                              value: `${Math.min(a.warmupDaysDone, READY_WARMUP_DAYS)} / ${READY_WARMUP_DAYS}`,
+                              title: `Warm-up days done · day ${Math.min(ready.ageDays, READY_AFTER_DAYS)} of ${READY_AFTER_DAYS}`,
+                            },
+                          ]
+                        : []),
+                      { label: 'Age', value: `${ready.ageDays}d`, title: 'Days since the account was added' },
+                      ...(holds.length ? [{ label: 'Karma hold', value: String(holds.length), title: holdTitle }] : []),
                       {
-                        label: 'AdsPower',
-                        value: a.adsPowerProfileId || (a.provisioning.state === 'creating' ? 'creating…' : '—'),
+                        label: 'Last post',
+                        value: a.lastPostAtMs ? shortDate(a.lastPostAtMs) : '—',
+                        title: a.lastPostAtMs ? new Date(a.lastPostAtMs).toLocaleString() : undefined,
                       },
-                      warming && holds.length
-                        ? { label: 'Karma hold', value: String(holds.length), title: `Comments waiting for enough karma: ${holds.map((h) => `r/${h.subreddit}`).join(', ')}` }
-                        : warming
-                          ? { label: 'Last post', value: a.lastPostAtMs ? shortDate(a.lastPostAtMs) : '—', title: a.lastPostAtMs ? new Date(a.lastPostAtMs).toLocaleString() : undefined }
-                          : { label: 'Day', value: `${ready.ageDays}`, title: 'Days since the account was added' },
+                      { label: 'AdsPower', value: a.adsPowerProfileId || (a.provisioning.state === 'creating' ? 'creating…' : '—') },
                     ];
                     return (
                       <div className="acct-body">
