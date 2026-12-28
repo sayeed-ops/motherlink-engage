@@ -42,13 +42,6 @@ import { apiPost } from '@/lib/api';
 // profile; `username` is only the wrong-account safeguard. Reads go straight to
 // Firestore; every write goes through a server route gated on accounts.manage.
 
-const STATUS_BADGE: Record<RedditAccountStatus, string> = {
-  active: 'badge-success',
-  warming: 'badge-warning',
-  flagged: 'badge-warning',
-  banned: 'badge',
-};
-
 interface Account {
   accountId: string;
   platform: AccountPlatform;
@@ -398,7 +391,24 @@ export default function AccountsPage() {
                         {a.label}
                       </Link>
                     </div>
-                    <span className={`badge ${STATUS_BADGE[a.status]}`}>{a.status}</span>
+                    {a.status !== 'active' && (
+                      <span
+                        className={`acct-status acct-status-${a.status}`}
+                        title={
+                          a.status === 'warming' && a.platform === 'reddit'
+                            ? `Warm-up days done: ${Math.min(a.warmupDaysDone, READY_WARMUP_DAYS)} of ${READY_WARMUP_DAYS} · day ${Math.min(warmupReadiness(a.createdAtMs, a.warmupDaysDone, now).ageDays, READY_AFTER_DAYS)} of ${READY_AFTER_DAYS}`
+                            : undefined
+                        }
+                      >
+                        {a.status === 'warming'
+                          ? a.platform === 'reddit'
+                            ? `Warming · ${Math.min(a.warmupDaysDone, READY_WARMUP_DAYS)}/${READY_WARMUP_DAYS}`
+                            : 'Warming'
+                          : a.status === 'flagged'
+                            ? 'Flagged'
+                            : 'Banned'}
+                      </span>
+                    )}
                   </div>
                   {(() => {
                     // Two layers in one grid cell: handle/IP + tags normally, the
@@ -406,7 +416,6 @@ export default function AccountsPage() {
                     // so hovering never changes the card's size.
                     const holds = holdsOf.get(a.accountId) ?? [];
                     const ready = warmupReadiness(a.createdAtMs, a.warmupDaysDone, now);
-                    const warming = a.platform === 'reddit' && a.status === 'warming';
                     const holdTitle = `Comments waiting for enough karma: ${holds.map((h) => `r/${h.subreddit}`).join(', ')}`;
                     const cells: { label: string; value: string; title?: string; tone?: 'warning' }[] = [
                       a.platform === 'reddit'
@@ -418,15 +427,6 @@ export default function AccountsPage() {
                             value: a.trustLevel !== null ? String(a.trustLevel) : '?',
                             title: a.trustLevel !== null ? TRUST_LEVEL_LABEL[a.trustLevel] : 'Trust level not read',
                           },
-                      ...(warming
-                        ? [
-                            {
-                              label: 'Warm-up',
-                              value: `${Math.min(a.warmupDaysDone, READY_WARMUP_DAYS)} / ${READY_WARMUP_DAYS}`,
-                              title: `Warm-up days done · day ${Math.min(ready.ageDays, READY_AFTER_DAYS)} of ${READY_AFTER_DAYS}`,
-                            },
-                          ]
-                        : []),
                       { label: 'Age', value: `${ready.ageDays}d`, title: 'Days since the account was added' },
                       ...(holds.length ? [{ label: 'Karma hold', value: String(holds.length), title: holdTitle }] : []),
                       { label: 'AdsPower', value: a.adsPowerProfileId || (a.provisioning.state === 'creating' ? 'creating…' : '—') },

@@ -2337,3 +2337,6 @@ article.card h4 a {
   .acct-card .acct-layer-meta { visibility: hidden; }
   .acct-card .acct-layer-stats { visibility: visible; }
 }
+.acct-status { flex: none; font-size: 12px; font-weight: 600; line-height: 1.6; white-space: nowrap; }
+.acct-status-warming { color: var(--warning); }
+.acct-status-flagged, .acct-status-banned { color: var(--error); }
