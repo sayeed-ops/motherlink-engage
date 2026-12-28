@@ -415,7 +415,7 @@ export default function AccountsPage() {
                       a.platform === 'reddit' && a.status === 'warming'
                         ? {
                             label: 'Warm-up',
-                            value: `${Math.min(a.warmupDaysDone, READY_WARMUP_DAYS)} / ${READY_WARMUP_DAYS} days`,
+                            value: `${Math.min(a.warmupDaysDone, READY_WARMUP_DAYS)} / ${READY_WARMUP_DAYS}`,
                             title: `Warm-up days done · day ${Math.min(ready.ageDays, READY_AFTER_DAYS)} of ${READY_AFTER_DAYS} · added ${ready.ageDays} days ago`,
                           }
                         : { label: 'Age', value: `${ready.ageDays}d`, title: 'Days since the account was added' },
