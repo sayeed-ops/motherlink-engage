@@ -1,7 +1,12 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-28 · everything below is **in production** (main = this note's commit after today's ship). Run the new UPDATE.bat on the server once (28 Dec night) — after that the agent updates itself. The 28 Dec, 25 Dec, 24 Dec, 22 Dec and 20 Dec agent changes need UPDATE.bat on the server. The account health check is **on for every account** once the server is updated._
+_Last updated 2026-12-28 (late evening) · everything below is **in production** (main = this note's commit). The server now updates itself from main — no UPDATE.bat needed any more. The account health check is **on for every account**._
 
+
+## Health check: no more skipped joins, and last views from shadowbanned accounts (new — 28 Dec late evening, agent)
+- The health check visits the account's profile mid-session and then leaves for the home feed. It sometimes came right between opening a community and joining it, so the join was skipped. It now only runs just before the session moves somewhere new anyway: the home feed, opening a community, or a search.
+- When an account looks shadowbanned, the check used to stop at once. Now, if the account has brand comments in a sheet, it opens the profile one time to take their latest view counts and writes them to the sheet. After that it only looks for the warning.
+- The server installs updates by itself; this one arrived with no manual step.
 
 ## Database bill cut; profile caches capped; disk warning (new — 28 Dec, agent + Engage)
 - The database bill had jumped: the agent re-read the whole queue of planned sessions every 5 seconds, which with ~90 accounts came to about 2.5 million reads a day. It now keeps a live view of the queue and is only charged when something in it changes. It still double-checks each session at the moment it claims it, and once every 10 minutes it compares its view with the real queue and starts over if they differ.
