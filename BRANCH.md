@@ -1,7 +1,12 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-28 · everything below is **in production** (main = this note's commit after today's ship). Run UPDATE.bat on the server **one last time** — after that the agent updates itself. The 28 Dec, 25 Dec, 24 Dec, 22 Dec and 20 Dec agent changes need UPDATE.bat on the server. The account health check is **on for every account** once the server is updated._
+_Last updated 2026-12-28 · everything below is **in production** (main = this note's commit after today's ship). Run the new UPDATE.bat on the server once (28 Dec night) — after that the agent updates itself. The 28 Dec, 25 Dec, 24 Dec, 22 Dec and 20 Dec agent changes need UPDATE.bat on the server. The account health check is **on for every account** once the server is updated._
 
+
+## Self-update repaired (new — 28 Dec night, agent, needs UPDATE.bat once more)
+- The first real self-update on the server crashed every time and retried about once a minute, taking no new sessions meanwhile. Nothing broken was ever installed, and the server stayed on its working version.
+- Cause: on the server's newer software, copying a whole folder in one go crashes the program. Copying file by file works; the updater now does that.
+- New safety net: if the agent ever stops halfway through an update for any reason, the next start puts the earlier version back and never tries that update again, so it cannot loop.
 
 ## Covered windows no longer look "hidden" (new — 28 Dec evening, agent)
 - With two sessions at once, the newer window often covers the other one completely. Chrome then told the covered page that nobody could see it, while the agent kept scrolling and reading in it — something a real person never does.
