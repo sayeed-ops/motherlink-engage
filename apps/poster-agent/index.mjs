@@ -37,7 +37,6 @@ import { autoHandleDialogs, deepQueryHandle, CancelledError, HumanCheckError, hu
 import { readBanBanner, readBanMessage } from './reddit/profile-check.mjs';
 import { postToShopify } from './shopify/post.mjs';
 import { openTaskTab } from './tabs.mjs';
-import { watchVisibility } from './visibility.mjs';
 import { firstDifference, sameText } from './typing.mjs';
 import { createSheets, mentionId, rowValues } from './sheets.mjs';
 
@@ -185,19 +184,8 @@ function adspower(path, body) {
   adspowerChain = next.catch(() => {});
   return next;
 }
-// A window another job's window covers must still count as VISIBLE. Chrome on
-// Windows otherwise tells a fully covered page it is hidden, and the job keeps
-// scrolling and voting in a page that says nobody can see it — a tell no
-// person produces. This switch (the one Puppeteer itself launches with) keeps
-// covered windows 'visible'; it is not a feature toggle, so it cannot collide
-// with AdsPower's own --disable-features list. visibility.mjs measures whether
-// it holds. OCCLUDED_VISIBLE=0 in .env turns it off.
-const LAUNCH_ARGS = process.env.OCCLUDED_VISIBLE === '0' ? [] : ['--disable-backgrounding-occluded-windows'];
 const startProfile = (profileId) =>
-  adspower(
-    `/api/v1/browser/start?user_id=${encodeURIComponent(profileId)}&open_tabs=1&headless=0` +
-      (LAUNCH_ARGS.length ? `&launch_args=${encodeURIComponent(JSON.stringify(LAUNCH_ARGS))}` : ''),
-  );
+  adspower(`/api/v1/browser/start?user_id=${encodeURIComponent(profileId)}&open_tabs=1&headless=0`);
 async function stopProfile(profileId) {
   try {
     await adspower(`/api/v1/browser/stop?user_id=${encodeURIComponent(profileId)}`);
@@ -602,7 +590,6 @@ async function recordHealth({ page, job, jc, ctx, log }) {
 async function runWarmupSession({ wsEndpoint, job, jc }) {
   const log = jc.log;
   const browser = await quietInspector(await puppeteer.connect({ browserWSEndpoint: wsEndpoint, defaultViewport: null, protocolTimeout: 120000 }));
-  let vis = null;
   try {
     // This job's Reddit tab — never whatever happened to be first (tabs.mjs).
     const page = await openTaskTab(browser, { profileId: jc?.job?.adsPowerProfileId ?? 'unknown-profile', platform: 'reddit', log });
@@ -618,8 +605,6 @@ async function runWarmupSession({ wsEndpoint, job, jc }) {
     } catch (e) {
       log(`focus emulation unavailable: ${e.message}`);
     }
-    // Was this page visible while it worked? (visibility.mjs)
-    vis = watchVisibility(page);
     page.setDefaultTimeout(30000);
     page.setDefaultNavigationTimeout(45000);
 
@@ -697,10 +682,7 @@ async function runWarmupSession({ wsEndpoint, job, jc }) {
     if (jc.botCheck) await store.saveBotCheck(jc.ref, await runBotCheck(browser, 'after', { log, returnTo: page }));
     if (jc.botCheck && botLabUrl()) await store.saveBotCheck(jc.ref, await runBotCheck(browser, 'lab', { log, returnTo: page }));
 
-    const visibility = vis.stop();
-    log(`visibility: hidden in ${visibility.hidden} of ${visibility.samples} samples (${visibility.hiddenPct}%), unfocused in ${visibility.unfocused}.`);
     const summary = {
-      visibility,
       planned: plan.length,
       ran: trace.length,
       skipped: trace.filter((t) => t.skipped).length,
@@ -726,7 +708,6 @@ async function runWarmupSession({ wsEndpoint, job, jc }) {
     };
     return { trace, summary };
   } finally {
-    vis?.stop();
     browser.disconnect();
   }
 }
