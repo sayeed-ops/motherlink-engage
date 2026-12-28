@@ -35,7 +35,7 @@ import { readRecentCommunities } from './reddit/shortcuts.mjs';
 import { readLoggedInUser, pickLoggedInUser } from './reddit/comment-new.mjs';
 import { composeApproachPlan, describePlan } from './reddit/plan.mjs';
 import { autoHandleDialogs, deepQueryHandle, CancelledError, HumanCheckError, humanClickHandle, typeChar, quietInspector, setHand, handFor } from './reddit/helpers.mjs';
-import { readBanBanner, readBanMessage } from './reddit/profile-check.mjs';
+import { readBanBanner, readBanMessage, healthCheckIndex } from './reddit/profile-check.mjs';
 import { postToShopify } from './shopify/post.mjs';
 import { openTaskTab } from './tabs.mjs';
 import { watchVisibility } from './visibility.mjs';
@@ -655,11 +655,10 @@ async function runWarmupSession({ wsEndpoint, job, jc }) {
       log(`health check: could not read the turn — ${e.message}`);
     }
     if (profileCheck.due && plan.length >= 2) {
-      const lo = Math.max(1, Math.floor(plan.length * 0.35));
-      const hi = Math.max(lo, Math.ceil(plan.length * 0.75));
-      const at = lo + Math.floor(Math.random() * (hi - lo + 1));
-      plan.splice(Math.min(at, plan.length), 0, { type: 'check_profile' });
-      log(`health check: due this session (step ${Math.min(at, plan.length - 1) + 1} of ${plan.length})${profileCheck.force ? ' — FORCED profile walk (test)' : ''}.`);
+      // Just before a fresh start, never between a community and its join.
+      const at = healthCheckIndex(plan);
+      plan.splice(at, 0, { type: 'check_profile' });
+      log(`health check: due this session (step ${at + 1} of ${plan.length})${profileCheck.force ? ' — FORCED profile walk (test)' : ''}.`);
       // A shadowbanned account still has its brand comments' last view counts
       // taken, once (store.viewsDueDespiteShadowban).
       profileCheck.viewsDue = await store.viewsDueDespiteShadowban(job.accountId).catch(() => false);

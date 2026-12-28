@@ -139,6 +139,29 @@ export function commentIdOf(urlOrId) {
 export const pastViewsWindow = (oldestAtMs, nowMs, days = VIEWS_MAX_AGE_DAYS) =>
   Number.isFinite(oldestAtMs) && oldestAtMs > 0 && nowMs - oldestAtMs >= days * DAY_MS;
 
+/**
+ * Where the health check goes in a warm-up plan. It leaves the profile for Home
+ * or a community, so it must sit just BEFORE a step that starts somewhere fresh
+ * (Home, a community by name, a search) — never between arriving in a community
+ * and joining it or reading its post (28 Dec 2026: two joins skipped as "wrong
+ * page" because the check came between r/slots and its Join). Prefers a spot in
+ * the middle of the session; with no fresh start there, the first one after it,
+ * then the one before; with none at all, the end of the plan.
+ */
+export const FRESH_START_TYPES = new Set(['open_feed', 'open_subreddit', 'search_subreddit', 'search_keyword']);
+export function healthCheckIndex(plan, rnd = Math.random) {
+  const n = plan.length;
+  const fresh = [];
+  for (let i = 1; i < n; i++) if (FRESH_START_TYPES.has(plan[i] && plan[i].type)) fresh.push(i);
+  if (!fresh.length) return n;
+  const lo = Math.max(1, Math.floor(n * 0.35));
+  const hi = Math.max(lo, Math.ceil(n * 0.75));
+  const mid = fresh.filter((i) => i >= lo && i <= hi);
+  if (mid.length) return mid[Math.floor(rnd() * mid.length)];
+  const after = fresh.find((i) => i > hi);
+  return after ?? fresh[fresh.length - 1];
+}
+
 /** The order of things done on the profile — shuffled, but always reads. */
 export function visitOrder(rnd = Math.random) {
   const acts = ['karma', 'read', 'rest', 'back'];
