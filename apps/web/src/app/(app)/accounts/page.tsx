@@ -391,23 +391,8 @@ export default function AccountsPage() {
                         {a.label}
                       </Link>
                     </div>
-                    {a.status !== 'active' && (
-                      <span
-                        className={`acct-status acct-status-${a.status}`}
-                        title={
-                          a.status === 'warming' && a.platform === 'reddit'
-                            ? `Warm-up days done: ${Math.min(a.warmupDaysDone, READY_WARMUP_DAYS)} of ${READY_WARMUP_DAYS} · day ${Math.min(warmupReadiness(a.createdAtMs, a.warmupDaysDone, now).ageDays, READY_AFTER_DAYS)} of ${READY_AFTER_DAYS}`
-                            : undefined
-                        }
-                      >
-                        {a.status === 'warming'
-                          ? a.platform === 'reddit'
-                            ? `Warming · ${Math.min(a.warmupDaysDone, READY_WARMUP_DAYS)}/${READY_WARMUP_DAYS}`
-                            : 'Warming'
-                          : a.status === 'flagged'
-                            ? 'Flagged'
-                            : 'Banned'}
-                      </span>
+                    {(a.status === 'flagged' || a.status === 'banned') && (
+                      <span className={`acct-status acct-status-${a.status}`}>{a.status === 'flagged' ? 'Flagged' : 'Banned'}</span>
                     )}
                   </div>
                   {(() => {
@@ -518,6 +503,19 @@ export default function AccountsPage() {
                       <ArrowRight size={14} />
                     </Link>
                   </AccountProfileStatus>
+                  {a.status === 'warming' && (() => {
+                    // Warm-up progress as a hairline along the card's bottom edge.
+                    const done = a.platform === 'reddit' ? Math.min(a.warmupDaysDone, READY_WARMUP_DAYS) : 0;
+                    const day = Math.min(warmupReadiness(a.createdAtMs, a.warmupDaysDone, now).ageDays, READY_AFTER_DAYS);
+                    return (
+                      <div
+                        className="acct-progress"
+                        title={a.platform === 'reddit' ? `Warming · ${done} of ${READY_WARMUP_DAYS} warm-up days · day ${day} of ${READY_AFTER_DAYS}` : 'Warming'}
+                      >
+                        <span style={{ width: `${a.platform === 'reddit' ? Math.max(4, (done / READY_WARMUP_DAYS) * 100) : 0}%` }} />
+                      </div>
+                    );
+                  })()}
                 </article>
               );
             })}

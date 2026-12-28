@@ -2300,6 +2300,8 @@ article.card h4 a {
   display: flex;
   flex-direction: column;
   cursor: pointer;
+  position: relative;
+  overflow: hidden;
   transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
 }
 .acct-card:hover {
@@ -2314,7 +2316,7 @@ article.card h4 a {
 /* Both layers share one grid cell, so the card is always as tall as the taller one. */
 .acct-body { display: grid; margin-top: 2px; }
 .acct-layer { grid-area: 1 / 1; min-width: 0; }
-.acct-layer-stats { visibility: hidden; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; align-content: start; padding-top: 4px; }
+.acct-layer-stats { visibility: hidden; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 10px; align-content: start; padding-top: 4px; }
 .acct-card:hover .acct-layer-meta, .acct-card:focus-within .acct-layer-meta { visibility: hidden; }
 .acct-card:hover .acct-layer-stats, .acct-card:focus-within .acct-layer-stats { visibility: visible; }
 
@@ -2338,5 +2340,6 @@ article.card h4 a {
   .acct-card .acct-layer-stats { visibility: visible; }
 }
 .acct-status { flex: none; font-size: 12px; font-weight: 600; line-height: 1.6; white-space: nowrap; }
-.acct-status-warming { color: var(--warning); }
 .acct-status-flagged, .acct-status-banned { color: var(--error); }
+.acct-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: color-mix(in srgb, var(--text-muted) 14%, transparent); }
+.acct-progress > span { display: block; height: 100%; background: color-mix(in srgb, var(--primary) 55%, transparent); border-radius: 0 2px 2px 0; }
