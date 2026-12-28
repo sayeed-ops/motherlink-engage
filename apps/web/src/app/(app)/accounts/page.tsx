@@ -407,7 +407,6 @@ export default function AccountsPage() {
                     const holds = holdsOf.get(a.accountId) ?? [];
                     const ready = warmupReadiness(a.createdAtMs, a.warmupDaysDone, now);
                     const warming = a.platform === 'reddit' && a.status === 'warming';
-                    const shortDate = (t: number) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
                     const holdTitle = `Comments waiting for enough karma: ${holds.map((h) => `r/${h.subreddit}`).join(', ')}`;
                     const cells: { label: string; value: string; title?: string; tone?: 'warning' }[] = [
                       a.platform === 'reddit'
@@ -430,11 +429,6 @@ export default function AccountsPage() {
                         : []),
                       { label: 'Age', value: `${ready.ageDays}d`, title: 'Days since the account was added' },
                       ...(holds.length ? [{ label: 'Karma hold', value: String(holds.length), title: holdTitle }] : []),
-                      {
-                        label: 'Last post',
-                        value: a.lastPostAtMs ? shortDate(a.lastPostAtMs) : '—',
-                        title: a.lastPostAtMs ? new Date(a.lastPostAtMs).toLocaleString() : undefined,
-                      },
                       { label: 'AdsPower', value: a.adsPowerProfileId || (a.provisioning.state === 'creating' ? 'creating…' : '—') },
                     ];
                     return (
