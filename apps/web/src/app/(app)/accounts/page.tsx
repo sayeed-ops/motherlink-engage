@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Plus, Users, Trash2, X, Flame, ArrowRight, Globe, TriangleAlert, Package, KeyRound } from 'lucide-react';
 import PageHeader from '@/components/PageHeader';
 import AgentControls from '@/components/AgentControls';
@@ -91,6 +92,7 @@ const ms = (v: unknown): number =>
 
 export default function AccountsPage() {
   const { profile } = useAuth();
+  const router = useRouter();
   const canManage =
     profile?.role === 'owner' ||
     profile?.role === 'admin' ||
@@ -372,6 +374,15 @@ export default function AccountsPage() {
                 <article
                   key={a.accountId}
                   className="card acct-card"
+                  onClick={(e) => {
+                    // The whole card opens the account (or toggles it while selecting);
+                    // its own links, buttons and fields keep their own clicks.
+                    const t = e.target as HTMLElement;
+                    if (t.closest('a, button, input, textarea, select, label, pre')) return;
+                    if (window.getSelection()?.toString()) return;
+                    if (selecting) toggleSelected(a.accountId);
+                    else router.push(`/accounts/${a.accountId}`);
+                  }}
                   style={selecting && selected.has(a.accountId) ? { outline: '2px solid var(--primary)', outlineOffset: -1 } : undefined}
                 >
                   <div className="acct-head">
@@ -385,64 +396,87 @@ export default function AccountsPage() {
                       />
                     )}
                     <div className="acct-id">
-                      <Link href={`/accounts/${a.accountId}`} className="strong-link acct-name" title={a.notes || undefined}>
+                      <Link href={`/accounts/${a.accountId}`} className="strong-link acct-name">
                         {a.label}
                       </Link>
-                      {(() => {
-                        // Stats replace the handle/IP line while the card is hovered,
-                        // on one line so the grid never jumps.
-                        const holds = holdsOf.get(a.accountId) ?? [];
-                        const warm =
-                          a.platform === 'reddit' && a.status === 'warming'
-                            ? `day ${Math.min(warmupReadiness(a.createdAtMs, a.warmupDaysDone, now).ageDays, READY_AFTER_DAYS)}/${READY_AFTER_DAYS} · ${Math.min(a.warmupDaysDone, READY_WARMUP_DAYS)}/${READY_WARMUP_DAYS} warm-up`
-                            : '';
-                        const stats = [
-                          `${gate.remainingToday}/${a.dailyCap} today`,
-                          `${a.minIntervalMinutes}m gap`,
-                          a.platform === 'reddit'
-                            ? a.capturedKarma !== null
-                              ? `${a.capturedKarma.toLocaleString()} karma`
-                              : `${a.karma} karma*`
-                            : a.trustLevel !== null
-                              ? `trust ${a.trustLevel} · ${TRUST_LEVEL_LABEL[a.trustLevel] ?? ''}`
-                              : 'trust ?',
-                          warm,
-                          holds.length ? `${holds.length} on hold` : '',
-                          a.adsPowerProfileId || (a.provisioning.state === 'creating' ? 'profile creating…' : 'no profile'),
-                        ].filter(Boolean);
-                        const tip = [
-                          ...stats,
-                          !gate.ok && gate.reason ? gate.reason : '',
-                          a.lastPostAtMs > 0 ? `Last post: ${new Date(a.lastPostAtMs).toLocaleString()}` : '',
-                          holds.length ? `On hold: ${holds.map((h) => `r/${h.subreddit}`).join(', ')}` : '',
-                          a.notes,
-                        ]
-                          .filter(Boolean)
-                          .join('\n');
-                        return (
-                          <div className="acct-swap" title={tip}>
-                            <div className="acct-meta text-dim small">
-                              {a.username ? handleOf(a.platform, a.username) : 'no username'}
-                              {a.proxyIp && (
-                                <>
-                                  {' · '}
-                                  <span title={`${placeOf(a.proxyIp)} · ${a.proxyIp.org}`}>
-                                    {flagOf(a.proxyIp.country)} <code>{a.proxyIp.ip}</code>
-                                  </span>
-                                  {a.proxyIp.changed && (
-                                    <TriangleAlert size={12} className="text-warning" style={{ marginLeft: 4, verticalAlign: '-2px' }} />
-                                  )}
-                                </>
-                              )}
-                            </div>
-                            <div className={`acct-stats small ${gate.ok ? 'text-dim' : 'text-warning'}`}>{stats.join(' · ')}</div>
-                          </div>
-                        );
-                      })()}
                     </div>
                     <span className={`badge ${STATUS_BADGE[a.status]}`}>{a.status}</span>
                   </div>
-                  <CategoryBadges ids={a.categories} categories={categories} />
+                  {(() => {
+                    // Two layers in one grid cell: handle/IP + tags normally, the
+                    // stats while hovered. The cell is as tall as the taller layer,
+                    // so hovering never changes the card's size.
+                    const holds = holdsOf.get(a.accountId) ?? [];
+                    const ready = warmupReadiness(a.createdAtMs, a.warmupDaysDone, now);
+                    const warming = a.platform === 'reddit' && a.status === 'warming';
+                    const shortDate = (t: number) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+                    const cells: { label: string; value: string; title?: string; tone?: 'warning' }[] = [
+                      {
+                        label: 'Left today',
+                        value: `${gate.remainingToday} / ${a.dailyCap}`,
+                        title: gate.ok ? undefined : gate.reason,
+                        tone: gate.ok ? undefined : 'warning',
+                      },
+                      { label: 'Gap', value: `${a.minIntervalMinutes}m` },
+                      a.platform === 'reddit'
+                        ? a.capturedKarma !== null
+                          ? { label: 'Karma', value: a.capturedKarma.toLocaleString() }
+                          : { label: 'Karma', value: `${a.karma}*`, title: 'Not read from Reddit yet' }
+                        : {
+                            label: 'Trust',
+                            value: a.trustLevel !== null ? String(a.trustLevel) : '?',
+                            title: a.trustLevel !== null ? TRUST_LEVEL_LABEL[a.trustLevel] : 'Trust level not read',
+                          },
+                      warming
+                        ? {
+                            label: 'Warm-up',
+                            value: `${Math.min(a.warmupDaysDone, READY_WARMUP_DAYS)} / ${READY_WARMUP_DAYS}`,
+                            title: `Day ${Math.min(ready.ageDays, READY_AFTER_DAYS)} of ${READY_AFTER_DAYS}`,
+                          }
+                        : holds.length
+                          ? { label: 'On hold', value: String(holds.length), title: holds.map((h) => `r/${h.subreddit}`).join(', ') }
+                          : { label: 'Last post', value: a.lastPostAtMs ? shortDate(a.lastPostAtMs) : '—', title: a.lastPostAtMs ? new Date(a.lastPostAtMs).toLocaleString() : undefined },
+                      {
+                        label: 'Profile',
+                        value: a.adsPowerProfileId || (a.provisioning.state === 'creating' ? 'creating…' : '—'),
+                      },
+                      warming && holds.length
+                        ? { label: 'On hold', value: String(holds.length), title: holds.map((h) => `r/${h.subreddit}`).join(', ') }
+                        : warming
+                          ? { label: 'Last post', value: a.lastPostAtMs ? shortDate(a.lastPostAtMs) : '—', title: a.lastPostAtMs ? new Date(a.lastPostAtMs).toLocaleString() : undefined }
+                          : { label: 'Day', value: `${ready.ageDays}`, title: 'Days since the account was added' },
+                    ];
+                    return (
+                      <div className="acct-body">
+                        <div className="acct-layer acct-layer-meta">
+                          <div className="acct-meta small">
+                            {a.username ? handleOf(a.platform, a.username) : 'no username'}
+                            {a.proxyIp && (
+                              <>
+                                {' · '}
+                                <span title={`${placeOf(a.proxyIp)} · ${a.proxyIp.org}`}>
+                                  {flagOf(a.proxyIp.country)} <code>{a.proxyIp.ip}</code>
+                                </span>
+                                {a.proxyIp.changed && (
+                                  <TriangleAlert size={12} className="text-warning" style={{ marginLeft: 4, verticalAlign: '-2px' }} />
+                                )}
+                              </>
+                            )}
+                          </div>
+                          {a.notes && <div className="acct-note small">{a.notes}</div>}
+                          <CategoryBadges ids={a.categories} categories={categories} />
+                        </div>
+                        <div className="acct-layer acct-layer-stats">
+                          {cells.map((c) => (
+                            <div key={c.label} className="acct-cell" title={c.title}>
+                              <span className="acct-cell-label">{c.label}</span>
+                              <span className={`acct-cell-value ${c.tone === 'warning' ? 'text-warning' : ''}`}>{c.value}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
                   {a.health.length > 0 && <HealthFlags accountId={a.accountId} flags={a.health} canManage={canManage} />}
                   {a.humanCheckOpen && (
                     <Link href={`/accounts/${a.accountId}`} className="alert alert-error small" style={{ margin: '8px 0 0', textDecoration: 'none' }}>
