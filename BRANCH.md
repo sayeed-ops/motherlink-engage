@@ -3,6 +3,10 @@
 _Last updated 2026-12-29 · everything below is **in production** (main = this note's commit). The server now updates itself from main — no UPDATE.bat needed any more. The account health check is **on for every account**._
 
 
+## Activity banners can be closed (new — 29 Dec)
+- The red "failed in the last 24 hours" banner no longer counts failures from before an account's human check was marked solved.
+- The failure banner, the "account stopped" notices and the "karma checks due" notice each have a ✕. Closing hides what you have seen; the banner comes back by itself when something new appears. It is remembered per browser.
+
 ## Production now deploys from this repository (new — 29 Dec)
 - Each push to main starts a deploy from this repository. The hosting project builds it with the same settings as before; only where the code comes from changed.
 
