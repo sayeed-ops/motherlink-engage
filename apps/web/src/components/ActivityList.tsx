@@ -7,6 +7,7 @@ import ApproachPlanView from '@/components/ApproachPlanView';
 import WarmupLoopView from '@/components/WarmupLoopView';
 import PostReader from '@/components/PostReader';
 import { HoldsDueNotice, RemovedByModsForm } from '@/components/CommentHolds';
+import { CloseButton, useDismissed } from '@/components/Dismissable';
 import { HOLD_REASON_LABEL, type HoldReason } from '@/modules/reddit/commentHolds';
 import type { AccountPostContext } from '@/server/accountPosts';
 import type { ActivityRow, ActivityType, ActivityStatus, OpenCheck } from '@/server/activityFeed';
@@ -310,6 +311,8 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
   const [upcoming, setUpcoming] = useState(false);
   const [joins, setJoins] = useState<JoinFilter>('');
   const [code, setCode] = useState('');
+  const failuresClosed = useDismissed('activity:closed-failures');
+  const checksClosed = useDismissed('activity:closed-checks');
 
   // Fetch only what the date filter needs: a week unless 30 days is chosen.
   // "Load older" still pages back in steps of the same size.
@@ -417,7 +420,11 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
 
   // Anything that failed in the last day, whatever the filters, so a failure is
   // never found only by opening the right account's Autopilot tab.
-  const recentFailures = useMemo(() => (now ? rows.filter((r) => r.status === 'failed' && r.atMs >= now - 86_400_000) : []), [rows, now]);
+  const { isDismissed: failureClosed } = failuresClosed;
+  const recentFailures = useMemo(
+    () => (now ? rows.filter((r) => r.status === 'failed' && !r.solvedAfter && !failureClosed(r.key) && r.atMs >= now - 86_400_000) : []),
+    [rows, now, failureClosed],
+  );
 
   // Marked "Removed by mods": shown at once, and the cached list dropped so a
   // reload does not bring back the unmarked row.
@@ -514,17 +521,17 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
       {!feed && !error && <p className="text-dim small">Loading activity…</p>}
       {feed && refreshing && <p className="text-faint small">Updating…</p>}
 
-      {(feed?.openChecks ?? []).map((c) => (
-        <Link
-          key={c.accountId}
-          href={`/accounts/${c.accountId}`}
-          className="alert alert-error small"
-          style={{ textDecoration: 'none' }}
-        >
-          <strong>{c.label}:</strong> {c.headline}
-          {c.detectedAtMs ? ` Since ${when(c.detectedAtMs)}.` : ''} Open the account to fix it.
-        </Link>
-      ))}
+      {(feed?.openChecks ?? [])
+        .filter((c) => !checksClosed.isDismissed(`${c.accountId}:${c.detectedAtMs}`))
+        .map((c) => (
+          <div key={c.accountId} className="alert alert-error small row" style={{ gap: 8, alignItems: 'center' }}>
+            <Link href={`/accounts/${c.accountId}`} style={{ textDecoration: 'none', color: 'inherit' }}>
+              <strong>{c.label}:</strong> {c.headline}
+              {c.detectedAtMs ? ` Since ${when(c.detectedAtMs)}.` : ''} Open the account to fix it.
+            </Link>
+            <CloseButton onClick={() => checksClosed.dismiss([`${c.accountId}:${c.detectedAtMs}`])} />
+          </div>
+        ))}
       <HoldsDueNotice accountId={accountId} />
       {feed && (
         <>
@@ -547,6 +554,7 @@ export default function ActivityList({ accountId }: { accountId?: string }) {
               >
                 Show failures
               </button>
+              <CloseButton onClick={() => failuresClosed.dismiss(recentFailures.map((r) => r.key))} />
             </div>
           )}
           <p className="small text-dim" style={{ margin: 0 }}>

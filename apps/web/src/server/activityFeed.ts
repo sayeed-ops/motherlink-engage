@@ -57,6 +57,9 @@ export interface ActivityRow {
   modRemoved?: { reason: string; atMs: number } | null;
   /** Joins this session tried and did not get. Absent on non-session rows. */
   joinIssues?: JoinIssue[];
+  /** A failure from before the account's human check was marked solved: the
+   *  cause has been dealt with, so it no longer counts as a fresh failure. */
+  solvedAfter?: boolean;
 }
 
 const DAY_MS = 86_400_000;
@@ -382,9 +385,16 @@ export async function listActivity(
       if (ok) names.set(pid, String((await adminDb().collection('projects').doc(pid).get()).get('name') ?? pid));
     }),
   );
+  // When each account's last human check was marked solved.
+  const solvedAt = new Map<string, number>();
+  for (const acc of accountsSnap) {
+    const check = humanCheckOf(acc.data());
+    if (check && check.status !== 'open' && check.resolvedAtMs) solvedAt.set(acc.id, check.resolvedAtMs);
+  }
   const visible = rows
     .filter((r) => !r.projectId || allowed.get(r.projectId))
     .map((r) => (r.projectId ? { ...r, projectName: names.get(r.projectId) ?? r.projectId } : r))
+    .map((r) => (r.status === 'failed' && (solvedAt.get(r.accountId) ?? 0) > (r.finishedAtMs || r.atMs) ? { ...r, solvedAfter: true } : r))
     .sort((a, b) => b.atMs - a.atMs);
   const truncated = visible.length > MAX_ROWS;
   const page = visible.slice(0, MAX_ROWS);

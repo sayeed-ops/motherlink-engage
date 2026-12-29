@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { apiGet, apiPost, ApiError } from '@/lib/api';
 import { HOLD_REASON_LABEL, holdNeed, ruleLabel, type CommunityRule, type HoldReason } from '@/modules/reddit/commentHolds';
 import type { AccountHolds, HoldRow } from '@/server/commentHolds';
+import { CloseButton, useDismissed } from '@/components/Dismissable';
 
 // Comment holds in the UI (server/commentHolds.ts): marking a comment "Removed
 // by mods", the holds on an account's Autopilot tab, the karma typed in by a
@@ -382,7 +383,10 @@ export function CommentHoldsCard({ accountId, label, canManage }: { accountId: s
 /** The line at the top of Activity: checks due, each linking to its tab. */
 export function HoldsDueNotice({ accountId }: { accountId?: string }) {
   const { report } = useHoldsReport(accountId);
-  const due = dueChecks(report);
+  const closed = useDismissed('activity:closed-holds');
+  const due = dueChecks(report)
+    .map((d) => ({ ...d, holds: d.holds.filter((h) => !closed.isDismissed(`${d.account.accountId}:${h.subreddit}`)) }))
+    .filter((d) => d.holds.length);
   if (!due.length) return null;
   const n = due.reduce((s, d) => s + d.holds.length, 0);
   return (
@@ -396,6 +400,7 @@ export function HoldsDueNotice({ accountId }: { accountId?: string }) {
           {i < due.length - 1 ? ',' : ''}
         </span>
       ))}
+      <CloseButton onClick={() => closed.dismiss(due.flatMap((d) => d.holds.map((h) => `${d.account.accountId}:${h.subreddit}`)))} />
     </div>
   );
 }
