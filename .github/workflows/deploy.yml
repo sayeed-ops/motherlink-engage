@@ -1,0 +1,28 @@
+name: Deploy to production
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'sayeed-ops/motherlink-engage'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --global vercel@latest
+      # Upload the source and build on the hosting side, exactly as a Git-connected
+      # deploy did. Project settings (root directory, framework, env) stay there.
+      - run: vercel deploy --prod --yes --archive=tgz --token="${{ secrets.VERCEL_TOKEN }}"
