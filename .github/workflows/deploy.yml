@@ -22,7 +22,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --global vercel@latest
-      # Upload the source and build on the hosting side, exactly as a Git-connected
-      # deploy did. Project settings (root directory, framework, env) stay there.
-      - run: vercel deploy --prod --yes --archive=tgz --token="${{ secrets.VERCEL_TOKEN }}"
+      - run: npm install --global --silent vercel@latest > /dev/null 2>&1
+      - name: Deploy
+        run: |
+          if vercel deploy --prod --yes --archive=tgz --token="${{ secrets.VERCEL_TOKEN }}" > /dev/null 2>&1; then
+            echo "deployed"
+          else
+            echo "deploy failed"
+            exit 1
+          fi
