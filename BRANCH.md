@@ -1,7 +1,10 @@
 # `warmup-autopilot` — what's new since `main`
 
-_Last updated 2026-12-28 (late evening) · everything below is **in production** (main = this note's commit). The server now updates itself from main — no UPDATE.bat needed any more. The account health check is **on for every account**._
+_Last updated 2026-12-29 · everything below is **in production** (main = this note's commit). The server now updates itself from main — no UPDATE.bat needed any more. The account health check is **on for every account**._
 
+
+## Production now deploys from this repository (new — 29 Dec)
+- Each push to main starts a deploy from this repository. The hosting project builds it with the same settings as before; only where the code comes from changed.
 
 ## Database bill: the real cause found and fixed (new — 28 Dec night, Engage)
 - Every 5 minutes, Amazon's scheduler asks Engage to plan the autopilot and wake the server. With so many accounts this now takes longer than the scheduler waits, so it kept asking again. The check ran about 15 times every 5 minutes, and each run read every account. That is what pushed the database bill up, not the agent.
